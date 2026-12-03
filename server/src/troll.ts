@@ -1,5 +1,6 @@
 import { config } from './config.ts';
 import { db, displayName, getSetting, setSetting, type UserRow } from './db.ts';
+import { aiChatOn } from './aiSwitch.ts';
 import { gigachat, gigachatReady, GIGACHAT_MODEL } from './gigachat.ts';
 import { AI_MADE_SIGN, aiPostButtons, botSay, teamChatIdNow } from './telegram.ts';
 
@@ -80,7 +81,7 @@ const busy = new Set<number>();
 
 /** Каждое сообщение группы: тролль на автора и ответы бота по тегу. */
 export async function onTeamMessage(m: TeamMsg) {
-  if (!gigachatReady()) return;
+  if (!aiChatOn() || !gigachatReady()) return;
   const trolls = activeTrolls(m.userId);
   if (trolls.length) {
     // цель обратилась к боту — отвечает тролль, сразу
@@ -167,7 +168,7 @@ const CHUNK = 400;
 
 /** Раз в сутки (ночью по Тбилиси) — разбираем новую переписку в факты. force — прямо сейчас (кнопка в админке). */
 export async function runDailyMemory(force = false) {
-  if (!gigachatReady() || !teamChatIdNow()) return { added: 0, dropped: 0, read: 0 };
+  if (!aiChatOn() || !gigachatReady() || !teamChatIdNow()) return { added: 0, dropped: 0, read: 0 };
   const hour = Number(new Intl.DateTimeFormat('en', { timeZone: config.tz, hour: 'numeric', hour12: false }).format(new Date()));
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: config.tz }).format(new Date());
   if (!force && (hour < 4 || hour >= 6 || getSetting('memory_day', '') === today)) return { added: 0, dropped: 0, read: 0 };

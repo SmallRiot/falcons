@@ -1,5 +1,6 @@
 import { config } from './config.ts';
 import { db, displayName, type UserRow } from './db.ts';
+import { aiChatOn } from './aiSwitch.ts';
 import { gigachat, gigachatReady, GIGACHAT_MODEL } from './gigachat.ts';
 import { writeCompliment, type PlayerFacts } from './compliment.ts';
 import { aiPostButtons, postAiToChat, postShoutOut, teamChatIdNow } from './telegram.ts';
@@ -106,7 +107,7 @@ const tbilisiHour = () => Number(new Intl.DateTimeFormat('en', { timeZone: confi
 
 /** Вечерний вкид: в 20:00–22:00, если за день нейронка ещё ничего не писала и в чате было о чём. */
 export async function runDailyVkid(force = false) {
-  if (!gigachatReady() || !teamChatIdNow()) return;
+  if (!aiChatOn() || !gigachatReady() || !teamChatIdNow()) return;
   if (!force && (tbilisiHour() < 20 || tbilisiHour() >= 22)) return;
   const today = tbilisiDay();
   const posts = db.prepare('SELECT created_at FROM ai_posts ORDER BY id DESC LIMIT 20').all() as { created_at: string }[];

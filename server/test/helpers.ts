@@ -9,7 +9,7 @@ import path from 'node:path';
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'falcons-test-'));
 process.env.DEV_AUTH = '1';
 // пустые значения «занимают» переменные, чтобы .env разработчика их не подставил
-for (const k of ['BOT_TOKEN', 'TEST_CHAT_ID', 'TEAM_CHAT_ID', 'ADMIN_IDS', 'GIGACHAT_CREDENTIALS', 'ANTHROPIC_API_KEY']) process.env[k] = '';
+for (const k of ['BOT_TOKEN', 'TEST_CHAT_ID', 'TEAM_CHAT_ID', 'ADMIN_IDS', 'GIGACHAT_CREDENTIALS', 'ANTHROPIC_API_KEY', 'AI_CHAT']) process.env[k] = '';
 process.env.OWNER_ID = '1';
 
 // всё, что бот «отправил» (без токена он пишет в консоль) — копим для проверок

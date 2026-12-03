@@ -8,6 +8,7 @@ const FOREVER_PRICE = 50; // ₾
 import { botSay, BOT_TOPICS, notifyOwnerForeverFrame, notifyOwnerTroll, notifyPrizeStatus, notifyTrollStarted, teamChatIdNow, type BotTopic } from '../telegram.ts';
 import { activeTrolls, allFacts, runDailyMemory, TROLL_DAYS, TROLL_PRICE } from '../troll.ts';
 import { aiStats, runDailyVkid } from '../aiBuddy.ts';
+import { aiChatOn } from '../aiSwitch.ts';
 
 export default async function arcadeRoutes(app: FastifyInstance) {
   const player = { preHandler: requireActive };
@@ -104,12 +105,14 @@ export default async function arcadeRoutes(app: FastifyInstance) {
 
   /** Бот-тролль на неделю — за деньги переводом: цель, досье, анонимно или нет → скрин → владелец подтверждает. */
   app.get('/api/troll', player, (req) => ({
+    enabled: aiChatOn(),
     price: TROLL_PRICE,
     days: TROLL_DAYS,
     players: (db.prepare(`SELECT * FROM users WHERE status = 'active' AND id != ? ORDER BY first_name`).all(req.user.id) as unknown as UserRow[]).map(publicUser),
     active: activeTrolls().map((t) => ({ target_id: t.target_id, expires_at: t.expires_at })),
   }));
   app.post('/api/troll', player, async (req, reply) => {
+    if (!aiChatOn()) return reply.code(409).send({ error: 'Бот-тролль сейчас выключен' });
     const { file, fields } = await readUpload(req);
     const target = db.prepare(`SELECT * FROM users WHERE id = ? AND status = 'active'`).get(Number(fields.target)) as UserRow | undefined;
     const dossier = (fields.dossier ?? '').trim();
@@ -238,7 +241,8 @@ export default async function arcadeRoutes(app: FastifyInstance) {
   );
 
   /** Админ: вечерний вкид прямо сейчас (проверить, как пишет нейронка). */
-  app.post('/api/admin/ai/vkid', admin, async () => {
+  app.post('/api/admin/ai/vkid', admin, async (_req, reply) => {
+    if (!aiChatOn()) return reply.code(409).send({ error: 'Нейронка в чате выключена' });
     await runDailyVkid(true);
     return { ok: true };
   });

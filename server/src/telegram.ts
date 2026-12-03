@@ -818,6 +818,13 @@ export function postShoutOut(u: UserRow, compliment: string | null) {
 const evName = (e: { type: string; title: string | null; starts_at: string }) =>
   `${e.type === 'game' ? 'игру' : 'тренировку'}${e.title ? ` «${esc(e.title)}»` : ''} ${dayWord(e.starts_at)}, ${fmtTime(e.starts_at)}`;
 
+/** Сообщение тренера (или админа) игрокам игры — в личку. */
+export function notifyGameMessage(userId: number, e: EventRow, by: string, text: string) {
+  const en = english(userId);
+  const head = en ? `💬 <b>${esc(by)}</b> about ${eventEn(e)}:` : `💬 <b>${esc(by)}</b> к игре${e.title ? ` с «${esc(e.title)}»` : ''} ${dayWord(e.starts_at)}, ${fmtTime(e.starts_at)}:`;
+  return dm(userId, `${head}\n${esc(text)}`, `e${e.id}`);
+}
+
 /** Гость записался — сразу просим оплатить выход (как с заточкой). */
 export function notifyGuestFee(userId: number, e: EventRow, amount: number) {
   return dm(userId, english(userId) ? `🎟 You’re signed up: ${eventEn(e)}. Guest fee: ${amount} ₾. Please pay and attach a screenshot.` : `🎟 Записал тебя на ${evName(e)}.\nВыход для гостя — ${amount} ₾. Переведи и прикрепи скрин 👇`, `e${e.id}`);

@@ -299,6 +299,17 @@ addColumn('periods', 'plan_json', 'TEXT');
 addColumn('periods', 'manual_full', 'REAL');
 addColumn('periods', 'manual_partial', 'REAL');
 
+// тренер пишет игрокам игры в личку в любой момент (после пятёрок тоже); история видна в карточке игры
+db.exec(`
+CREATE TABLE IF NOT EXISTS event_messages (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id  INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  by_id     INTEGER NOT NULL,
+  text      TEXT NOT NULL,
+  sent      INTEGER NOT NULL DEFAULT 0,
+  at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);`);
+
 export const nowIso = () => new Date().toISOString();
 
 export function getSetting(key: string, fallback: string): string {

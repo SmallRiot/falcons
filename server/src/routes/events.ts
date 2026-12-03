@@ -3,7 +3,7 @@ import { requireActive, requireRole } from '../auth.ts';
 import { ANNOUNCE_DAYS, DEFAULT_LOCATION } from '../config.ts';
 import { markSent } from '../reminders.ts';
 import { db, hasRole, nowIso, publicUser, type UserRow } from '../db.ts';
-import { notifyAddedByStaff, notifyCoachNote, notifyEventCreated, notifyGuestFee, remindEventInChat, notifyLineupPersonal, notifyLineupPublished, refreshEventPost, renderFor } from '../telegram.ts';
+import { notifyAddedByStaff, notifyGameMessage, notifyCoachNote, notifyEventCreated, notifyGuestFee, remindEventInChat, notifyLineupPersonal, notifyLineupPublished, refreshEventPost, renderFor } from '../telegram.ts';
 import { myFee, setSignup, syncGuestFee, type EventRow } from '../signup.ts';
 import { canSeeEvent, canSeeRoster, eventSquadIds, setEventSquads, squadsMap, VISIBLE_SQL } from '../squads.ts';
 
@@ -51,6 +51,20 @@ function summarize(e: EventRow, userId: number, ps = participants(e.id)) {
   };
 }
 
+/** Кто подписан под сообщением: тренер — «Тренер», админ — по имени. */
+const authorLabel = (u: Pick<UserRow, 'roles' | 'first_name'>) => (hasRole(u, 'coach') ? 'Тренер' : u.first_name);
+
+function messagesOf(eventId: number) {
+  return (
+    db
+      .prepare(
+        `SELECT m.id, m.text, m.at, m.sent, u.first_name, u.roles FROM event_messages m JOIN users u ON u.id = m.by_id
+         WHERE m.event_id = ? ORDER BY m.id`,
+      )
+      .all(eventId) as { id: number; text: string; at: string; sent: number; first_name: string; roles: string }[]
+  ).map((m) => ({ id: m.id, text: m.text, at: m.at, sent: m.sent, by: authorLabel(m) }));
+}
+
 export default async function eventRoutes(app: FastifyInstance) {
   /** По умолчанию — только события моих составов; тренер и админ могут попросить все (?all=1). */
   app.get<{ Querystring: { scope?: string; all?: string } }>('/api/events', { preHandler: requireActive }, async (req) => {
@@ -91,6 +105,7 @@ export default async function eventRoutes(app: FastifyInstance) {
     const sum = summarize(e, req.user.id, ps);
     return {
       ...sum,
+      messages: roster ? messagesOf(e.id) : [],
       // слово тренера игроки видят вместе с опубликованными пятёрками
       coach_note: e.lineup_published || canEdit ? (e.coach_note ?? null) : null,
       avatars: roster ? sum.avatars : [],
@@ -241,6 +256,33 @@ export default async function eventRoutes(app: FastifyInstance) {
       .filter((u) => !inList.has(u.id))
       .map(publicUser);
     return { started: Date.parse(e.starts_at) <= Date.now(), people, candidates };
+  });
+
+  /**
+   * Тренер/админ пишет игрокам игры в личку — когда угодно, в том числе после опубликованных пятёрок.
+   * Получают все, кто идёт (записан «иду» или стоит в пятёрке).
+   */
+  app.post<{ Params: { id: string }; Body: { text: string } }>('/api/events/:id/message', { preHandler: requireRole('coach', 'admin') }, async (req, reply) => {
+    const e = db.prepare('SELECT * FROM events WHERE id = ?').get(Number(req.params.id)) as EventRow | undefined;
+    if (!e) return reply.code(404).send({ error: 'Событие не найдено' });
+    if (e.type !== 'game') return reply.code(400).send({ error: 'Писать игрокам можно только по игре' });
+    if (e.cancelled) return reply.code(400).send({ error: 'Игра отменена' });
+    const text = String(req.body?.text ?? '').trim();
+    if (!text) return reply.code(400).send({ error: 'Напиши текст' });
+    if (text.length > 1000) return reply.code(400).send({ error: 'Слишком длинно — до 1000 символов' });
+    const ids = (
+      db
+        .prepare(
+          `SELECT user_id FROM signups WHERE event_id = ? AND status = 'in'
+           UNION SELECT user_id FROM lineups WHERE event_id = ?`,
+        )
+        .all(e.id, e.id) as { user_id: number }[]
+    ).map((r) => r.user_id);
+    const by = authorLabel(req.user);
+    for (const uid of ids) void notifyGameMessage(uid, e, by, text);
+    const sent = ids.filter((id) => id > 0).length; // у гостей без Telegram отрицательные id — им не пишем
+    db.prepare('INSERT INTO event_messages(event_id, by_id, text, sent) VALUES(?,?,?,?)').run(e.id, req.user.id, text, sent);
+    return { ok: true, sent };
   });
 
   /**

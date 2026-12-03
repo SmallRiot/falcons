@@ -176,6 +176,8 @@ export interface EventDetail extends EventSummary {
   notGoing: PublicUser[];
   lineup: LineupItem[];
   coach_note: string | null;
+  /** сообщения тренера игрокам игры (ушли в личку) */
+  messages: { id: number; text: string; at: string; sent: number; by: string }[];
 }
 
 export type Plan = 'full' | 'partial' | 'donation' | 'exempt' | 'skip';

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Ban, BellRing, ClipboardCheck, LayoutGrid, Pencil, Plus, Users } from 'lucide-react';
 import { AttendanceMark } from '@shared/AttendanceMark';
 import { PlayerAdd } from '@shared/PlayerAdd';
+import { GameMessage } from '@shared/GameMessage';
 import { api, type EventDetail, type EventSummary } from '@shared/api';
 import { DEFAULT_LOCATION, fmt, fromLocalInput, plural, toLocalInput } from '@shared/format';
 import { DatesPicker } from '@shared/DatesPicker';
@@ -174,6 +175,7 @@ function RosterPanel({ ev, onChange }: { ev: EventSummary; onChange: () => unkno
   const started = new Date(ev.starts_at).getTime() <= Date.now();
   const [mode, setMode] = useState<'list' | 'mark'>(started && !ev.cancelled ? 'mark' : 'list');
   const [adding, setAdding] = useState(false);
+  const [writing, setWriting] = useState(false);
   const { data, reload } = useApi<EventDetail>(`/api/events/${ev.id}`, [ev.id]);
   return (
     <>
@@ -220,6 +222,36 @@ function RosterPanel({ ev, onChange }: { ev: EventSummary; onChange: () => unkno
                 <Plus size={15} /> Записать игрока
               </button>
             ))}
+          {ev.type === 'game' && !ev.cancelled && (
+            <div className="c-card pad vstack" style={{ gap: 8 }}>
+              <div className="between">
+                <b>Сообщения тренера</b>
+                {!writing && (
+                  <button className="btn sm" onClick={() => setWriting(true)}>
+                    Написать игрокам
+                  </button>
+                )}
+              </div>
+              {data.messages.map((m) => (
+                <div key={m.id} className="small">
+                  <span className="muted">
+                    {m.by} · {fmt.day(m.at)}, {fmt.time(m.at)} · в личку {m.sent}
+                  </span>
+                  <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
+                </div>
+              ))}
+              {writing && (
+                <GameMessage
+                  eventId={ev.id}
+                  going={data.players.length}
+                  onSent={() => {
+                    setWriting(false);
+                    void reload();
+                  }}
+                />
+              )}
+            </div>
+          )}
           <b>Идут · {data.players.length}</b>
           <div className="list">
             {data.players.map((p, i) => (

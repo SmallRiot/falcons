@@ -1,9 +1,10 @@
 import { t } from '@shared/i18n';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Ban, BellRing, ClipboardCheck, UserRoundPlus, Clock, LayoutGrid, MapPin, MessageSquareQuote, Pencil, StickyNote, UserPlus, Users, X } from 'lucide-react';
+import { Ban, BellRing, ClipboardCheck, Send, UserRoundPlus, Clock, LayoutGrid, MapPin, MessageSquareQuote, Pencil, StickyNote, UserPlus, Users, X } from 'lucide-react';
 import { AttendanceMark } from '@shared/AttendanceMark';
 import { PlayerAdd } from '@shared/PlayerAdd';
+import { GameMessage } from '@shared/GameMessage';
 import { GuestAdd } from '@shared/GuestAdd';
 import { api, type EventDetail as ED, type PublicUser, type Team } from '@shared/api';
 import { DEFAULT_LOCATION, fmt, POS_SHORT } from '@shared/format';
@@ -22,6 +23,7 @@ export default function EventDetail() {
   const [guestOpen, setGuestOpen] = useState(false);
   const [attOpen, setAttOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [msgOpen, setMsgOpen] = useState(false);
 
   const players = useMemo(() => new Map<number, PublicUser>((ev?.players ?? []).map((p) => [p.id, p])), [ev]);
   if (loading || !ev) return <Spinner />;
@@ -107,6 +109,29 @@ export default function EventDetail() {
           </div>
         )}
       </div>
+
+      {ev.type === 'game' && (ev.messages?.length > 0 || (ev.canEdit && !ev.cancelled)) && (
+        <div className="card vstack" style={{ gap: 10 }}>
+          <div className="between">
+            <b>{t('Сообщения тренера')}</b>
+            {ev.canEdit && !ev.cancelled && (
+              <button className="btn sm" onClick={() => setMsgOpen(true)}>
+                <Send size={15} /> {t('Написать игрокам')}
+              </button>
+            )}
+          </div>
+          {ev.messages?.map((m) => (
+            <div key={m.id} className="vstack" style={{ gap: 2 }}>
+              <div className="muted small">
+                {m.by} · {fmt.dateShort(m.at)}, {fmt.time(m.at)}
+                {ev.canEdit ? ` · ${t('в личку {0}', m.sent)}` : ''}
+              </div>
+              <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
+            </div>
+          ))}
+          {!ev.messages?.length && <div className="muted small">{t('Напиши тем, кто идёт, — придёт каждому в личку. Можно и после пятёрок.')}</div>}
+        </div>
+      )}
 
       {ev.canEdit && isPast && !ev.cancelled && (
         <button className="btn secondary block" onClick={() => setAttOpen(true)}>
@@ -256,6 +281,20 @@ export default function EventDetail() {
         >
           {t('Отменить событие')}
         </button>
+      )}
+      {ev.canEdit && (
+        <Sheet open={msgOpen} onClose={() => setMsgOpen(false)} title={t('Написать игрокам')}>
+          {msgOpen && (
+            <GameMessage
+              eventId={ev.id}
+              going={ev.players.length}
+              onSent={async () => {
+                await reload();
+                setMsgOpen(false);
+              }}
+            />
+          )}
+        </Sheet>
       )}
       {ev.canEdit && (
         <Sheet open={addOpen} onClose={() => setAddOpen(false)} title={t('Записать игрока')}>

@@ -1,8 +1,9 @@
 import { t } from '@shared/i18n';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Ban, BellRing, ClipboardCheck, Clock, LayoutGrid, MapPin, MessageSquareQuote, Pencil, StickyNote, UserPlus, Users, X } from 'lucide-react';
+import { Ban, BellRing, ClipboardCheck, UserRoundPlus, Clock, LayoutGrid, MapPin, MessageSquareQuote, Pencil, StickyNote, UserPlus, Users, X } from 'lucide-react';
 import { AttendanceMark } from '@shared/AttendanceMark';
+import { PlayerAdd } from '@shared/PlayerAdd';
 import { GuestAdd } from '@shared/GuestAdd';
 import { api, type EventDetail as ED, type PublicUser, type Team } from '@shared/api';
 import { DEFAULT_LOCATION, fmt, POS_SHORT } from '@shared/format';
@@ -20,6 +21,7 @@ export default function EventDetail() {
   const { busy, run } = useAction();
   const [guestOpen, setGuestOpen] = useState(false);
   const [attOpen, setAttOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
 
   const players = useMemo(() => new Map<number, PublicUser>((ev?.players ?? []).map((p) => [p.id, p])), [ev]);
   if (loading || !ev) return <Spinner />;
@@ -139,6 +141,9 @@ export default function EventDetail() {
               >
                 <BellRing size={18} /> {t('Напомнить')}
               </button>
+              <button className="btn secondary" onClick={() => setAddOpen(true)}>
+                <UserRoundPlus size={18} /> {t('Игрок')}
+              </button>
               <button className="btn secondary" onClick={() => setGuestOpen(true)}>
                 <UserPlus size={18} /> {t('Гость')}
               </button>
@@ -162,17 +167,17 @@ export default function EventDetail() {
                       </div>
                     </div>
                     {p.reserve && <span className="chip warn">{t('резерв')}</span>}
-                    {p.guest && ev.canEdit ? (
+                    {ev.canEdit && (!isPast || p.guest) ? (
                       <button
                         className="icon-btn"
-                        aria-label={t('Убрать гостя')}
+                        aria-label={t('Убрать с события')}
                         disabled={busy}
                         onClick={async () =>
-                          (await ask(t('Убрать гостя {0} с события?', p.name), { okText: t('Убрать'), danger: true })) &&
+                          (await ask(t('Убрать {0} с события? Запись и место в пятёрке пропадут.', p.name), { okText: t('Убрать'), danger: true })) &&
                           run(async () => {
-                            await api.del(`/api/events/${ev.id}/guests/${p.id}`);
+                            await api.del(`/api/events/${ev.id}/players/${p.id}`);
                             await reload();
-                          }, t('Гость убран'))
+                          }, t('Убран с события'))
                         }
                       >
                         <X size={16} />
@@ -251,6 +256,11 @@ export default function EventDetail() {
         >
           {t('Отменить событие')}
         </button>
+      )}
+      {ev.canEdit && (
+        <Sheet open={addOpen} onClose={() => setAddOpen(false)} title={t('Записать игрока')}>
+          {addOpen && <PlayerAdd eventId={ev.id} onAdded={reload} />}
+        </Sheet>
       )}
       {ev.canEdit && (
         <Sheet open={attOpen} onClose={() => setAttOpen(false)} title={t('Кто был на льду')}>

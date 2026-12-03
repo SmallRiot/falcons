@@ -3,8 +3,8 @@ import { requireActive, requireRole } from '../auth.ts';
 import { ANNOUNCE_DAYS, DEFAULT_LOCATION } from '../config.ts';
 import { markSent } from '../reminders.ts';
 import { db, hasRole, nowIso, publicUser, type UserRow } from '../db.ts';
-import { notifyCoachNote, notifyEventCreated, notifyGuestFee, remindEventInChat, notifyLineupPersonal, notifyLineupPublished, refreshEventPost, renderFor } from '../telegram.ts';
-import { myFee, setSignup, type EventRow } from '../signup.ts';
+import { notifyAddedByStaff, notifyCoachNote, notifyEventCreated, notifyGuestFee, remindEventInChat, notifyLineupPersonal, notifyLineupPublished, refreshEventPost, renderFor } from '../telegram.ts';
+import { myFee, setSignup, syncGuestFee, type EventRow } from '../signup.ts';
 import { canSeeEvent, canSeeRoster, eventSquadIds, setEventSquads, squadsMap, VISIBLE_SQL } from '../squads.ts';
 
 type EventBody = Partial<EventRow> & { notify?: boolean; squad_ids?: number[] };
@@ -241,6 +241,42 @@ export default async function eventRoutes(app: FastifyInstance) {
       .filter((u) => !inList.has(u.id))
       .map(publicUser);
     return { started: Date.parse(e.starts_at) <= Date.now(), people, candidates };
+  });
+
+  /**
+   * Тренер/админ сам записывает игрока (или недавнего гостя) — до события или задним числом.
+   * Долг по взносам не мешает: решение за тренером. Игроку — сообщение с «Иду / Не иду», гостю по Telegram — оплата за выход.
+   */
+  app.post<{ Params: { id: string }; Body: { user_id: number } }>('/api/events/:id/players', { preHandler: requireRole('coach', 'admin') }, async (req, reply) => {
+    const e = db.prepare('SELECT * FROM events WHERE id = ?').get(Number(req.params.id)) as EventRow | undefined;
+    if (!e) return reply.code(404).send({ error: 'Событие не найдено' });
+    if (e.cancelled) return reply.code(400).send({ error: 'Событие отменено' });
+    const u = db.prepare(`SELECT * FROM users WHERE id = ? AND status IN ('active', 'guest')`).get(Number(req.body?.user_id)) as UserRow | undefined;
+    if (!u) return reply.code(404).send({ error: 'Игрок не найден' });
+    const prev = db.prepare('SELECT status FROM signups WHERE event_id = ? AND user_id = ?').get(e.id, u.id) as { status: string } | undefined;
+    if (prev?.status === 'in') return reply.code(400).send({ error: `${u.first_name} уже записан` });
+    db.prepare(
+      `INSERT INTO signups(event_id, user_id, status, created_at) VALUES(?,?, 'in', ?)
+       ON CONFLICT(event_id,user_id) DO UPDATE SET status = 'in', created_at = excluded.created_at`,
+    ).run(e.id, u.id, nowIso());
+    const hadFee = !!myFee(e.id, u.id);
+    syncGuestFee(e, u, 'in');
+    const fee = myFee(e.id, u.id);
+    if (fee && !hadFee) void notifyGuestFee(u.id, e, fee.amount);
+    else if (Date.parse(e.starts_at) > Date.now()) void notifyAddedByStaff(u.id, e, req.user.first_name);
+    refreshEventPost(e.id);
+    return { ok: true };
+  });
+
+  /** Тренер/админ убирает человека с события (запись, место в пятёрке, неоплаченный выход гостя). */
+  app.delete<{ Params: { id: string; uid: string } }>('/api/events/:id/players/:uid', { preHandler: requireRole('coach', 'admin') }, async (req) => {
+    const eid = Number(req.params.id);
+    const uid = Number(req.params.uid);
+    db.prepare('DELETE FROM signups WHERE event_id = ? AND user_id = ?').run(eid, uid);
+    db.prepare('DELETE FROM lineups WHERE event_id = ? AND user_id = ?').run(eid, uid);
+    db.prepare(`DELETE FROM guest_fees WHERE event_id = ? AND user_id = ? AND status = 'unpaid'`).run(eid, uid);
+    refreshEventPost(eid);
+    return { ok: true };
   });
 
   /* ---------- гости: админ/тренер записывает человека без Telegram ---------- */

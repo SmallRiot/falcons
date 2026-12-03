@@ -822,6 +822,21 @@ const evName = (e: { type: string; title: string | null; starts_at: string }) =>
 export function notifyGuestFee(userId: number, e: EventRow, amount: number) {
   return dm(userId, english(userId) ? `🎟 You’re signed up: ${eventEn(e)}. Guest fee: ${amount} ₾. Please pay and attach a screenshot.` : `🎟 Записал тебя на ${evName(e)}.\nВыход для гостя — ${amount} ₾. Переведи и прикрепи скрин 👇`, `e${e.id}`);
 }
+/** Тренер/админ сам записал игрока на событие — сообщаем, чтобы мог отказаться. */
+export function notifyAddedByStaff(userId: number, e: EventRow, by: string) {
+  const en = english(userId);
+  return dm(
+    userId,
+    en ? `🦅 ${esc(by)} signed you up: ${eventEn(e)}. Can’t make it? Tap “Not going”.` : `🦅 ${esc(by)} записал тебя на ${evName(e)}.\nЕсли не сможешь — жми «Не иду».`,
+    `e${e.id}`,
+    [
+      [
+        { text: en ? '✅ Going' : '✅ Иду', callback_data: `rsvp:${e.id}:in` },
+        { text: en ? '❌ Not going' : '❌ Не иду', callback_data: `rsvp:${e.id}:out` },
+      ],
+    ],
+  );
+}
 export function notifyAdminsGuestFee(u: UserRow, e: EventRow, amount: number) {
   const text = `🎟 Гость <b>${esc(displayName(u))}</b> прислал(а) скрин за ${evName(e)} — ${amount} ₾. Проверишь?`;
   return Promise.all(idsWithRole('admin').map((id) => dm(id, english(id) ? `🎟 ${esc(displayName(u))} submitted a guest payment screenshot for ${eventEn(e)} — ${amount} ₾. Please review it.` : text, 'admin-fees')));

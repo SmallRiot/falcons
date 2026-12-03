@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Ban, BellRing, ClipboardCheck, LayoutGrid, Pencil, Plus, Users } from 'lucide-react';
 import { AttendanceMark } from '@shared/AttendanceMark';
+import { PlayerAdd } from '@shared/PlayerAdd';
 import { api, type EventDetail, type EventSummary } from '@shared/api';
 import { DEFAULT_LOCATION, fmt, fromLocalInput, plural, toLocalInput } from '@shared/format';
 import { DatesPicker } from '@shared/DatesPicker';
@@ -172,6 +173,7 @@ export default function Schedule() {
 function RosterPanel({ ev, onChange }: { ev: EventSummary; onChange: () => unknown }) {
   const started = new Date(ev.starts_at).getTime() <= Date.now();
   const [mode, setMode] = useState<'list' | 'mark'>(started && !ev.cancelled ? 'mark' : 'list');
+  const [adding, setAdding] = useState(false);
   const { data, reload } = useApi<EventDetail>(`/api/events/${ev.id}`, [ev.id]);
   return (
     <>
@@ -202,6 +204,22 @@ function RosterPanel({ ev, onChange }: { ev: EventSummary; onChange: () => unkno
         <Spinner />
       ) : (
         <>
+          {!ev.cancelled &&
+            (adding ? (
+              <div className="c-card pad">
+                <PlayerAdd
+                  eventId={ev.id}
+                  onAdded={() => {
+                    void reload();
+                    onChange();
+                  }}
+                />
+              </div>
+            ) : (
+              <button className="btn secondary sm" style={{ alignSelf: 'flex-start' }} onClick={() => setAdding(true)}>
+                <Plus size={15} /> Записать игрока
+              </button>
+            ))}
           <b>Идут · {data.players.length}</b>
           <div className="list">
             {data.players.map((p, i) => (

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Eraser, Image, Send, Sparkles, UserPlus } from 'lucide-react';
 import { GuestAdd } from '@shared/GuestAdd';
+import { PlayerAdd } from '@shared/PlayerAdd';
 import { api, fetchBlobUrl, type EventDetail, type LineupItem, type PublicUser, type Team } from '@shared/api';
 import { fmt, POS_SHORT } from '@shared/format';
 import { autoFill, autoFillSplit, DEF, FWD, GOALIES, LINE_COLORS, SLOT_LABEL } from '@shared/lineup';
@@ -18,6 +19,7 @@ export default function LineupBoard() {
   const nav = useNavigate();
   const { data: ev, loading, setData } = useApi<EventDetail>(`/api/events/${id}`, [id]);
   const [guestOpen, setGuestOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   // расстановку берём из базы один раз на событие — добавление гостя не сбрасывает несохранённое
   const inited = useRef<number | null>(null);
   const [lineup, setLineup] = useState<LineupItem[]>([]);
@@ -209,6 +211,9 @@ export default function LineupBoard() {
           </h3>
           <div className="hstack" style={{ gap: 6, marginBottom: 10 }}>
             <input className="input" style={{ height: 38 }} placeholder="Поиск" value={q} onChange={(e) => setQ(e.target.value)} />
+            <button className="btn secondary sm" title="Записать игрока команды" onClick={() => setAddOpen(true)}>
+              <UserPlus size={16} /> Игрок
+            </button>
             <button className="btn secondary sm" title="Записать гостя без Telegram" onClick={() => setGuestOpen(true)}>
               <UserPlus size={16} /> Гость
             </button>
@@ -301,6 +306,17 @@ export default function LineupBoard() {
         >
           <Send size={16} /> Опубликовать
         </button>
+      </Drawer>
+      <Drawer open={addOpen} onClose={() => setAddOpen(false)} title="Записать игрока">
+        {addOpen && (
+          <PlayerAdd
+            eventId={ev.id}
+            onAdded={async () => {
+              const fresh = await api.get<EventDetail>(`/api/events/${ev.id}`);
+              setData((d) => (d ? { ...d, players: fresh.players, notGoing: fresh.notGoing, going: fresh.going } : d));
+            }}
+          />
+        )}
       </Drawer>
       <Drawer open={guestOpen} onClose={() => setGuestOpen(false)} title="Гость на событие">
         {guestOpen && (

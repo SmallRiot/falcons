@@ -10,6 +10,8 @@ export interface EventRow {
   location: string | null;
   capacity: number | null;
   notes: string | null;
+  /** слово тренера к пятёркам */
+  coach_note?: string | null;
   cancelled: number;
   lineup_published: number;
   tg_message_id: number | null;

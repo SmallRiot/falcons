@@ -1,7 +1,8 @@
 import { t } from '@shared/i18n';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Ban, BellRing, Clock, LayoutGrid, MapPin, Pencil, StickyNote, UserPlus, Users, X } from 'lucide-react';
+import { Ban, BellRing, ClipboardCheck, Clock, LayoutGrid, MapPin, MessageSquareQuote, Pencil, StickyNote, UserPlus, Users, X } from 'lucide-react';
+import { AttendanceMark } from '@shared/AttendanceMark';
 import { GuestAdd } from '@shared/GuestAdd';
 import { api, type EventDetail as ED, type PublicUser, type Team } from '@shared/api';
 import { DEFAULT_LOCATION, fmt, POS_SHORT } from '@shared/format';
@@ -18,6 +19,7 @@ export default function EventDetail() {
   const [teamView, setTeamView] = useState<Team | null>(null);
   const { busy, run } = useAction();
   const [guestOpen, setGuestOpen] = useState(false);
+  const [attOpen, setAttOpen] = useState(false);
 
   const players = useMemo(() => new Map<number, PublicUser>((ev?.players ?? []).map((p) => [p.id, p])), [ev]);
   if (loading || !ev) return <Spinner />;
@@ -75,6 +77,14 @@ export default function EventDetail() {
             </div>
           )}
         </div>
+        {ev.coach_note && (
+          <div className="alert info" style={{ alignItems: 'flex-start' }}>
+            <MessageSquareQuote size={18} />
+            <div className="body" style={{ whiteSpace: 'pre-wrap' }}>
+              <b>{t('Тренер:')}</b> {ev.coach_note}
+            </div>
+          </div>
+        )}
         {me.user.signup_blocked && ev.my !== 'in' && !isPast && (
           <div className="alert bad">
             <Ban size={18} />
@@ -95,6 +105,12 @@ export default function EventDetail() {
           </div>
         )}
       </div>
+
+      {ev.canEdit && isPast && !ev.cancelled && (
+        <button className="btn secondary block" onClick={() => setAttOpen(true)}>
+          <ClipboardCheck size={18} /> {t('Отметить, кто был на льду')}
+        </button>
+      )}
 
       <Segmented
         value={tab}
@@ -235,6 +251,11 @@ export default function EventDetail() {
         >
           {t('Отменить событие')}
         </button>
+      )}
+      {ev.canEdit && (
+        <Sheet open={attOpen} onClose={() => setAttOpen(false)} title={t('Кто был на льду')}>
+          {attOpen && <AttendanceMark eventId={ev.id} onChange={reload} />}
+        </Sheet>
       )}
       {ev.canEdit && (
         <Sheet open={guestOpen} onClose={() => setGuestOpen(false)} title={t('Гость на событие')}>

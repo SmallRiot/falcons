@@ -54,6 +54,7 @@ export const PLAN_LABEL: Record<string, string> = {
   partial: t('Частичный'),
   donation: t('Донат'),
   exempt: t('Освобождён'),
+  skip: t('Не буду ходить'),
 };
 export const DUE_STATUS: Record<string, { label: string; tone: string }> = {
   unpaid: { label: t('Не оплачено'), tone: 'warn' },

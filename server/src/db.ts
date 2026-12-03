@@ -290,6 +290,15 @@ CREATE TABLE IF NOT EXISTS user_badges (
   UNIQUE (user_id, badge)
 );`);
 
+// слово тренера к пятёркам: игра — в личку вместе со схемой, тренировка — в общий чат
+addColumn('events', 'coach_note', 'TEXT');
+// освобождён от взносов навсегда (вратари, тренер): в каждом новом месяце сразу «Освобождён»
+addColumn('users', 'dues_exempt', 'INTEGER NOT NULL DEFAULT 0');
+// калькулятор бюджета месяца (дни, лёд, заливка, тренер, вратари) и итоговые ставки руками
+addColumn('periods', 'plan_json', 'TEXT');
+addColumn('periods', 'manual_full', 'REAL');
+addColumn('periods', 'manual_partial', 'REAL');
+
 export const nowIso = () => new Date().toISOString();
 
 export function getSetting(key: string, fallback: string): string {
@@ -317,6 +326,7 @@ export interface UserRow {
   club?: string | null;
   cover_url?: string | null;
   signup_blocked: number;
+  dues_exempt?: number;
   created_at: string;
 }
 

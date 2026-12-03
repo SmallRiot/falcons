@@ -3,7 +3,7 @@ import { requireActive, requireRole } from '../auth.ts';
 import { ANNOUNCE_DAYS, DEFAULT_LOCATION } from '../config.ts';
 import { markSent } from '../reminders.ts';
 import { db, hasRole, nowIso, publicUser, type UserRow } from '../db.ts';
-import { notifyEventCreated, notifyGuestFee, remindEventInChat, notifyLineupPersonal, notifyLineupPublished, refreshEventPost, renderFor } from '../telegram.ts';
+import { notifyCoachNote, notifyEventCreated, notifyGuestFee, remindEventInChat, notifyLineupPersonal, notifyLineupPublished, refreshEventPost, renderFor } from '../telegram.ts';
 import { myFee, setSignup, type EventRow } from '../signup.ts';
 import { canSeeEvent, canSeeRoster, eventSquadIds, setEventSquads, squadsMap, VISIBLE_SQL } from '../squads.ts';
 
@@ -91,6 +91,8 @@ export default async function eventRoutes(app: FastifyInstance) {
     const sum = summarize(e, req.user.id, ps);
     return {
       ...sum,
+      // слово тренера игроки видят вместе с опубликованными пятёрками
+      coach_note: e.lineup_published || canEdit ? (e.coach_note ?? null) : null,
       avatars: roster ? sum.avatars : [],
       canEdit,
       rosterHidden: !roster,
@@ -211,6 +213,36 @@ export default async function eventRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  /**
+   * Отметка «кто реально был» после события (тренер/админ): все записавшиеся и отмеченные,
+   * плюс кандидаты — кто мог прийти без записи (игроки и недавние гости).
+   */
+  app.get<{ Params: { id: string } }>('/api/events/:id/attendance', { preHandler: requireRole('coach', 'admin') }, async (req, reply) => {
+    const e = db.prepare('SELECT * FROM events WHERE id = ?').get(Number(req.params.id)) as EventRow | undefined;
+    if (!e) return reply.code(404).send({ error: 'Событие не найдено' });
+    const rows = db
+      .prepare(
+        `SELECT u.*, s.status AS signup_status, s.attended FROM signups s JOIN users u ON u.id = s.user_id
+         WHERE s.event_id = ? ORDER BY u.first_name, u.last_name`,
+      )
+      .all(e.id) as unknown as (UserRow & { signup_status: string; attended: number | null })[];
+    const people = rows
+      .filter((r) => r.signup_status === 'in' || r.attended != null)
+      .map((r) => ({ user: publicUser(r), status: r.signup_status, attended: r.attended, present: (r.attended ?? (r.signup_status === 'in' ? 1 : 0)) === 1 }));
+    const inList = new Set(people.map((p) => p.user.id));
+    const candidates = (
+      db
+        .prepare(
+          `SELECT * FROM users WHERE status = 'active' OR (status = 'guest' AND id IN (SELECT user_id FROM signups GROUP BY user_id))
+           ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, first_name, last_name`,
+        )
+        .all() as unknown as UserRow[]
+    )
+      .filter((u) => !inList.has(u.id))
+      .map(publicUser);
+    return { started: Date.parse(e.starts_at) <= Date.now(), people, candidates };
+  });
+
   /* ---------- гости: админ/тренер записывает человека без Telegram ---------- */
 
   /** Недавние гости — чтобы второй раз выбрать из списка, а не вбивать заново. */
@@ -284,7 +316,7 @@ export default async function eventRoutes(app: FastifyInstance) {
 
   app.put<{
     Params: { id: string };
-    Body: { items: { user_id: number; team?: string; line: number; slot: string }[]; publish?: boolean };
+    Body: { items: { user_id: number; team?: string; line: number; slot: string }[]; publish?: boolean; coach_note?: string | null };
   }>('/api/events/:id/lineup', { preHandler: requireRole('coach', 'admin') }, async (req, reply) => {
     const id = Number(req.params.id);
     const e = db.prepare('SELECT * FROM events WHERE id = ?').get(id) as EventRow | undefined;
@@ -295,6 +327,8 @@ export default async function eventRoutes(app: FastifyInstance) {
         (i) =>
           (i.line === 0 && GOALIE_SLOTS.includes(i.slot)) || (i.line >= 1 && i.line <= 4 && SLOTS.includes(i.slot)),
       );
+    const note = req.body?.coach_note === undefined ? (e.coach_note ?? null) : String(req.body.coach_note ?? '').trim().slice(0, 600) || null;
+    const noteChanged = note !== (e.coach_note ?? null);
     const seen = new Set<string>();
     const users = new Set<number>();
     for (const i of items) {
@@ -317,6 +351,7 @@ export default async function eventRoutes(app: FastifyInstance) {
       const ins = db.prepare('INSERT INTO lineups(event_id, user_id, team, line, slot) VALUES(?,?,?,?,?)');
       for (const i of items) ins.run(id, i.user_id, i.team, i.line, i.slot);
       if (req.body.publish) db.prepare('UPDATE events SET lineup_published = 1 WHERE id = ?').run(id);
+      if (req.body.coach_note !== undefined) db.prepare('UPDATE events SET coach_note = ? WHERE id = ?').run(note, id);
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');
@@ -324,9 +359,14 @@ export default async function eventRoutes(app: FastifyInstance) {
     }
     if (req.body.publish) {
       // пятёрки на игру — только в личку (в общем чате есть и не игроки состава); тренировки — и в чат
-      if (!e.lineup_published && e.type !== 'game') void notifyLineupPublished(e);
-      const changed = items.filter((i) => before.get(i.user_id) !== `${i.team}:${i.line}`);
-      void notifyLineupPersonal(e, changed);
+      const ev = { ...e, coach_note: note };
+      if (e.type !== 'game') {
+        if (!e.lineup_published) void notifyLineupPublished(ev);
+        else if (noteChanged && note) void notifyCoachNote(ev);
+      }
+      // новое слово тренера к игре — всем в пятёрках заново, иначе только тем, у кого что-то поменялось
+      const changed = items.filter((i) => (e.type === 'game' && noteChanged && note) || before.get(i.user_id) !== `${i.team}:${i.line}`);
+      void notifyLineupPersonal(ev, changed);
       return { ok: true, notified: changed.length };
     }
     return { ok: true, notified: 0 };

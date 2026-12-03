@@ -1,13 +1,14 @@
 import { t } from '@shared/i18n';
 import { useEffect, useState } from 'react';
-import { Ban, BellRing, Play, Plus, Receipt, Settings2, Unlock } from 'lucide-react';
+import { Ban, BellRing, Calculator, Play, Plus, Receipt, Settings2, Unlock } from 'lucide-react';
 import { api, type DueStatus, type Period, type Plan, type PublicUser, type Rates } from '@shared/api';
 import { DUE_STATUS, fmt, PLAN_LABEL } from '@shared/format';
 import { ask, Avatar, Empty, ProofImage, Segmented, Sheet, Spinner, toast, useAction, useApi, useMe } from '@shared/ui';
+import { BudgetPlanner, FinalRates } from '@shared/BudgetPlanner';
 
 type PeriodRow = Period & { rates: Rates; counts: Partial<Record<DueStatus, number>> };
 interface DueItem {
-  user: PublicUser & { signup_blocked: boolean };
+  user: PublicUser & { signup_blocked: boolean; dues_exempt?: boolean };
   plan: Plan | null;
   custom_amount: number | null;
   amount: number | null;
@@ -34,6 +35,7 @@ export default function AdminFinance() {
   const [open, setOpen] = useState<DueItem | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [budgetOpen, setBudgetOpen] = useState(false);
   const { busy, run } = useAction();
 
   const reloadAll = () => Promise.all([periods.reload(), detail.reload(), refresh()]);
@@ -62,6 +64,13 @@ export default function AdminFinance() {
       await reloadAll();
       setOpen(null);
     }, ok);
+
+  const setExempt = (u: DueItem, on: boolean) =>
+    run(async () => {
+      await api.put(`/api/admin/dues-exempt/${u.user.id}`, { exempt: on });
+      await reloadAll();
+      setOpen(null);
+    }, on ? t('Освобождён навсегда — бот сообщил') : t('Освобождение снято'));
 
   return (
     <div className="page">
@@ -119,10 +128,13 @@ export default function AdminFinance() {
               <div className="progress" style={{ height: 8 }}>
                 <div style={{ width: `${dues.length ? ((dues.length - undecided) / dues.length) * 100 : 0}%` }} />
               </div>
-              <div className="small muted">
-                {t('Бюджет')} {fmt.gel(d.period.budget)} {t('(игроки его не видят). Если завершить сейчас: полный')} <b style={{ color: 'var(--ink)' }}>{fmt.gel(d.rates.full)}</b>{t(', частичный')}{' '}
-                <b style={{ color: 'var(--ink)' }}>{fmt.gel(d.rates.partial)}</b>{t(', донат')} <b style={{ color: 'var(--ink)' }}>{fmt.gel(d.rates.donation)}</b>.
-              </div>
+              <button className="btn secondary block" onClick={() => setBudgetOpen(true)}>
+                <Calculator size={16} /> {t('Калькулятор бюджета')} · {fmt.gel(d.period.budget)}
+              </button>
+              <div className="divider" />
+              <b>{t('Суммы взноса')}</b>
+              <FinalRates period={d.period} rates={d.rates} onSaved={reloadAll} />
+              <div className="divider" />
               {undecided > 0 && (
                 <div className="alert warn">
                   <div className="body">{undecided} {t('чел. ещё не выбрали. Можно выбрать за них — тап по человеку внизу (фильтр «Все»).')}</div>
@@ -244,6 +256,7 @@ export default function AdminFinance() {
                     <div className="title">{x.user.name}</div>
                     <div className="meta">
                       {x.custom_amount != null ? t('Индивидуально') : x.plan ? PLAN_LABEL[x.plan] : t('не выбрал')}
+                      {x.user.dues_exempt ? t(' · навсегда') : ''}
                       {x.user.signup_blocked ? t(' · ⛔︎ запись') : ''}
                     </div>
                   </div>
@@ -264,9 +277,22 @@ export default function AdminFinance() {
         </>
       )}
 
-      <DueSheet item={open} onClose={() => setOpen(null)} busy={busy} onPatch={patchDue} rates={d?.rates ?? null} locked={!!d?.period.locked} />
+      <DueSheet item={open} onClose={() => setOpen(null)} busy={busy} onPatch={patchDue} onExempt={setExempt} rates={d?.rates ?? null} locked={!!d?.period.locked} />
       <CreatePeriod open={createOpen} onClose={() => setCreateOpen(false)} onCreated={async (id) => { await periods.reload(); setPid(id); }} />
       {d && <PeriodSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} period={d.period} onSaved={reloadAll} />}
+      {d && (
+        <Sheet open={budgetOpen} onClose={() => setBudgetOpen(false)} title={t('Бюджет · {0}', fmt.month(d.period.month))}>
+          {budgetOpen && (
+            <BudgetPlanner
+              period={d.period}
+              onSaved={async () => {
+                await reloadAll();
+                setBudgetOpen(false);
+              }}
+            />
+          )}
+        </Sheet>
+      )}
     </div>
   );
 }
@@ -278,10 +304,12 @@ function DueSheet({
   onPatch,
   rates,
   locked,
+  onExempt,
 }: {
   item: DueItem | null;
   onClose: () => void;
   busy: boolean;
+  onExempt: (u: DueItem, on: boolean) => void;
   onPatch: (u: DueItem, b: Record<string, unknown>, ok: string) => void;
   rates: Rates | null;
   locked: boolean;
@@ -336,7 +364,7 @@ function DueSheet({
           : t('Идёт опрос — можно выбрать за человека. Сумма придёт ему, когда начнёшь сбор.')}
       </div>
       <div className="chips">
-        {(['full', 'partial', 'donation', 'exempt'] as Plan[]).map((p) => (
+        {(['full', 'partial', 'donation', 'skip', 'exempt'] as Plan[]).map((p) => (
           <button
             key={p}
             className={`chip ${item.plan === p && item.custom_amount == null ? 'info' : ''}`}
@@ -345,7 +373,7 @@ function DueSheet({
             onClick={() => onPatch(item, { plan: p, custom_amount: null }, p === 'exempt' ? t('Освобождён — бот сообщил') : t('Вариант изменён'))}
           >
             {PLAN_LABEL[p]}
-            {rates && p !== 'exempt' ? ` · ${fmt.gel(p === 'full' ? rates.full : p === 'partial' ? rates.partial : rates.donation)}` : ''}
+            {rates && p !== 'exempt' && p !== 'skip' ? ` · ${fmt.gel(p === 'full' ? rates.full : p === 'partial' ? rates.partial : rates.donation)}` : ''}
           </button>
         ))}
       </div>
@@ -368,6 +396,19 @@ function DueSheet({
           ))}
         </div>
       )}
+      <button
+        className={`btn block ${item.user.dues_exempt ? 'ghost' : 'ok-soft'}`}
+        disabled={busy}
+        onClick={async () =>
+          (await ask(
+            item.user.dues_exempt
+              ? t('Снять с {0} освобождение навсегда? В следующих опросах он будет выбирать вариант сам.', item.user.first_name)
+              : t('Освободить {0} от взносов навсегда? Каждый новый месяц он сразу «Освобождён» (вратари, тренер). Бот ему напишет.', item.user.first_name),
+          )) && onExempt(item, !item.user.dues_exempt)
+        }
+      >
+        {item.user.dues_exempt ? t('Освобождён навсегда · снять') : t('Освободить навсегда')}
+      </button>
       <div className="hstack">
         <input className="input" inputMode="numeric" placeholder={t('Своя сумма, ₾ (например, разовый донат)')} value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^\d.]/g, ''))} />
         <button className="btn secondary" disabled={busy} onClick={() => onPatch(item, { custom_amount: custom === '' ? null : Number(custom) }, custom === '' ? t('Сумма по варианту') : t('Сумма назначена'))}>

@@ -120,6 +120,8 @@ export default function Home() {
                 <div style={{ fontSize: 22, fontWeight: 800 }} className="num">
                   {current.due?.plan === 'exempt' && current.due.custom_amount == null
                     ? t('Освобождён 🙌')
+                    : current.due?.plan === 'skip' && current.due.custom_amount == null
+                    ? t('Не хожу в этом месяце')
                     : !current.due?.plan && current.due?.custom_amount == null
                     ? t('Выбери вариант')
                     : current.period.locked
@@ -128,10 +130,10 @@ export default function Home() {
                 </div>
                 <div className="muted small">
                   {current.due?.plan ? PLAN_LABEL[current.due.plan] : t('Взнос не выбран')}
-                  {!current.period.locked && current.due?.plan && current.due.plan !== 'exempt' ? t(' · сумма придёт, когда начнётся сбор') : ''}
+                  {!current.period.locked && current.due?.plan && current.due.plan !== 'exempt' && current.due.plan !== 'skip' ? t(' · сумма придёт, когда начнётся сбор') : ''}
                 </div>
               </div>
-              {current.due && current.period.locked && current.due.plan !== 'exempt' && (
+              {current.due && current.period.locked && current.due.plan !== 'exempt' && current.due.plan !== 'skip' && (
                 <span className={`chip ${DUE_STATUS[current.due.status].tone}`}>{DUE_STATUS[current.due.status].label}</span>
               )}
             </div>

@@ -621,5 +621,9 @@ export const en: Readonly<Record<string, string>> = {
   "Январь": "January",
   "Dev-вход выключен": "Test sign-in is disabled",
   "IBAN скопирован": "IBAN copied",
-  "IBAN: GE + 2 цифры + 2 буквы банка + 16 цифр": "IBAN: GE + 2 digits + 2 bank letters + 16 digits"
+  "IBAN: GE + 2 цифры + 2 буквы банка + 16 цифр": "IBAN: GE + 2 digits + 2 bank letters + 16 digits",
+  "Не буду ходить": "Not playing",
+  "В этом месяце не хожу на лёд — платить ничего не нужно": "Not on the ice this month — nothing to pay",
+  "Не хожу в этом месяце": "Not playing this month",
+  "Тренер:": "Coach:",
 };

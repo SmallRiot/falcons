@@ -1,6 +1,7 @@
 import { db } from './db.ts';
 
-export type Plan = 'full' | 'partial' | 'donation' | 'exempt';
+/** skip — «Не буду ходить» в этом месяце: 0 ₾, сам выбирает игрок; exempt — освобождён админом */
+export type Plan = 'full' | 'partial' | 'donation' | 'exempt' | 'skip';
 
 export interface Period {
   id: number;
@@ -11,6 +12,10 @@ export interface Period {
   locked: number;
   locked_full: number | null;
   locked_partial: number | null;
+  /** итоговые ставки, вписанные руками (круглые, с запасом); NULL — по расчёту */
+  manual_full: number | null;
+  manual_partial: number | null;
+  plan_json: string | null;
   due_date: string | null;
   created_at: string;
 }
@@ -61,15 +66,19 @@ export function computeRates(period: Period) {
   const units = nFull + nPartial * period.partial_ratio;
   const rest = Math.max(0, period.budget - fixed);
   const round5 = (x: number) => Math.ceil(x / 5) * 5;
-  const full = units > 0 ? round5(rest / units) : 0;
-  const partial = round5(full * period.partial_ratio);
+  const calcFull = units > 0 ? round5(rest / units) : 0;
+  const calcPartial = round5(calcFull * period.partial_ratio);
+  // админ может вписать свои круглые суммы — они главнее расчёта
+  const full = period.manual_full != null ? period.manual_full : calcFull;
+  const partial = period.manual_full != null || period.manual_partial != null ? (period.manual_partial ?? round5(full * period.partial_ratio)) : calcPartial;
+  const calc = { calcFull, calcPartial, manual: period.manual_full != null || period.manual_partial != null };
   const total = nFull * full + nPartial * partial + fixed;
   if (period.locked && period.locked_full != null) {
     // после старта сбора показываем зафиксированные ставки
     const lf = period.locked_full, lp = period.locked_partial ?? partial;
-    return { full: lf, partial: lp, donation: period.donation_amount, nFull, nPartial, nDonation, nUndecided, total: nFull * lf + nPartial * lp + fixed };
+    return { full: lf, partial: lp, donation: period.donation_amount, nFull, nPartial, nDonation, nUndecided, total: nFull * lf + nPartial * lp + fixed, ...calc };
   }
-  return { full, partial, donation: period.donation_amount, nFull, nPartial, nDonation, nUndecided, total };
+  return { full, partial, donation: period.donation_amount, nFull, nPartial, nDonation, nUndecided, total, ...calc };
 }
 
 export function amountFor(period: Period, due: Pick<DueRow, 'plan' | 'custom_amount' | 'amount'>, rates = computeRates(period)) {
@@ -86,6 +95,7 @@ export function amountFor(period: Period, due: Pick<DueRow, 'plan' | 'custom_amo
     case 'donation':
       return rates.donation;
     case 'exempt':
+    case 'skip':
       return 0;
     default:
       return null;
@@ -107,8 +117,10 @@ export function lockPeriod(period: Period) {
  * До старта сбора менять можно сколько угодно; после — только если ещё не выбирал.
  */
 export function setPlan(period: Period, userId: number, plan: Plan): string | null {
-  if (!['full', 'partial', 'donation'].includes(plan)) return 'Неизвестный вариант';
+  if (!['full', 'partial', 'donation', 'skip'].includes(plan)) return 'Неизвестный вариант';
   ensureDues(period.id);
+  if ((db.prepare('SELECT dues_exempt FROM users WHERE id = ?').get(userId) as { dues_exempt: number } | undefined)?.dues_exempt)
+    return 'Ты освобождён от взносов — выбирать ничего не нужно 🙌';
   const d = db.prepare('SELECT * FROM dues WHERE period_id = ? AND user_id = ?').get(period.id, userId) as DueRow | undefined;
   if (!d) return 'Доступ ещё не открыт';
   if (period.locked) {
@@ -127,6 +139,12 @@ export function ensureDues(periodId: number) {
   db.prepare(
     // гости платят за выходы, а не взносами
     `INSERT OR IGNORE INTO dues(period_id, user_id) SELECT ?, id FROM users WHERE status = 'active' AND ',' || roles || ',' NOT LIKE '%,guest,%'`,
+  ).run(periodId);
+  // освобождённые навсегда — сразу «Освобождён» (если ещё не платили)
+  db.prepare(
+    `UPDATE dues SET plan = 'exempt', custom_amount = NULL, amount = 0
+     WHERE period_id = ? AND plan IS NOT 'exempt' AND status IN ('unpaid','rejected')
+       AND user_id IN (SELECT id FROM users WHERE dues_exempt = 1)`,
   ).run(periodId);
 }
 

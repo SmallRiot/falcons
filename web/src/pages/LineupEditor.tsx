@@ -22,9 +22,11 @@ export default function LineupEditor() {
   const [split, setSplit] = useState(true);
   const [team, setTeam] = useState<'dark' | 'light'>('dark');
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
 
   useEffect(() => {
     if (!ev) return;
+    setNote(ev.coach_note ?? '');
     const going = new Set(ev.players.map((p) => p.id));
     setLineup(ev.lineup.filter((i) => going.has(i.user_id)));
     if (ev.lineup.some((l) => l.line === 4)) setLines('4');
@@ -85,6 +87,7 @@ export default function LineupEditor() {
       const r = await api.put<{ notified: number }>(`/api/events/${ev.id}/lineup`, {
         items: lineup.filter((i) => i.line <= nLines),
         publish,
+        coach_note: note,
       });
       toast(publish ? t('Опубликовано · бот написал {0} игрокам', r.notified) : t('Черновик сохранён'));
       nav(`/events/${ev.id}`, { replace: true });
@@ -211,6 +214,21 @@ export default function LineupEditor() {
         armed={sel?.kind === 'pool'}
         onSlot={onSlot}
       />
+
+      <label className="field">
+        <span>{t('Слово тренера (необязательно)')}</span>
+        <textarea
+          className="input"
+          rows={3}
+          maxLength={600}
+          value={note}
+          placeholder={ev.type === 'game' ? t('Как играем, на что обратить внимание…') : t('Что отрабатываем, что взять с собой…')}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <span className="muted small">
+          {ev.type === 'game' ? t('Уйдёт каждому в личку вместе с его пятёркой.') : t('Уйдёт в общий чат вместе с пятёрками.')}
+        </span>
+      </label>
 
       <div className="sticky-bar btn-row">
         <button className="btn ghost" disabled={busy} onClick={() => save(false)}>

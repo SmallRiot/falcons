@@ -10,6 +10,7 @@ import {
   notifyDuePaid,
   notifyDueRejected,
   notifyDueSetByAdmin,
+  notifyExemptForever,
   notifyPollOpened,
   postDebtorsList,
   refreshPollPost,
@@ -34,8 +35,8 @@ export default async function financeRoutes(app: FastifyInstance) {
       const locked = !!p.locked;
       // Игрокам не показываем, сколько собираем: без бюджета и общей суммы.
       // До старта сбора нет и ставок — только расклад голосов.
-      const { budget: _b, ...period } = p;
-      const { total: _t, ...pub } = rates;
+      const { budget: _b, plan_json: _pj, manual_full: _mf, manual_partial: _mp, ...period } = p;
+      const { total: _t, calcFull: _cf, calcPartial: _cp, manual: _m, ...pub } = rates;
       return {
         period: { ...period, locked },
         rates: locked ? pub : { ...pub, full: null, partial: null },
@@ -131,15 +132,17 @@ export default async function financeRoutes(app: FastifyInstance) {
         | undefined;
       if (prev)
         db.prepare(
-          `UPDATE dues SET plan = (SELECT plan FROM dues p WHERE p.period_id = ? AND p.user_id = dues.user_id)
+          // «Не буду ходить» не переносим — в новом месяце человек решает заново
+          `UPDATE dues SET plan = (SELECT NULLIF(plan, 'skip') FROM dues p WHERE p.period_id = ? AND p.user_id = dues.user_id)
            WHERE period_id = ? AND plan IS NULL`,
         ).run(prev.id, id);
+      ensureDues(id);
       if (b.notify !== false) void notifyPollOpened(getPeriod(id)!);
       return getPeriod(id);
     },
   );
 
-  app.patch<{ Params: { id: string }; Body: Partial<Period> & { locked?: boolean | number } }>(
+  app.patch<{ Params: { id: string }; Body: Omit<Partial<Period>, 'locked'> & { locked?: boolean | number } }>(
     '/api/admin/periods/:id',
     admin,
     async (req, reply) => {
@@ -153,6 +156,10 @@ export default async function financeRoutes(app: FastifyInstance) {
         b.due_date !== undefined ? b.due_date || null : p.due_date,
         p.id,
       );
+      // итоговые суммы руками: число — своё, null — вернуть расчёт
+      const money = (v: unknown, old: number | null) => (v === undefined ? old : v === null || v === '' ? null : Math.max(0, Math.round(Number(v))));
+      if (b.manual_full !== undefined || b.manual_partial !== undefined)
+        db.prepare('UPDATE periods SET manual_full = ?, manual_partial = ? WHERE id = ?').run(money(b.manual_full, p.manual_full), money(b.manual_partial, p.manual_partial), p.id);
       if (b.locked !== undefined) {
         if (b.locked && !p.locked) {
           // «Начать сбор»: фиксируем суммы, каждому — личное сообщение с его суммой, в чат — общий пост
@@ -188,7 +195,7 @@ export default async function financeRoutes(app: FastifyInstance) {
     const rates = computeRates(p);
     const rows = db
       .prepare(
-        `SELECT d.*, u.id uid, u.first_name, u.last_name, u.username, u.photo_url, u.number, u.position, u.signup_blocked
+        `SELECT d.*, u.id uid, u.first_name, u.last_name, u.username, u.photo_url, u.number, u.position, u.signup_blocked, u.dues_exempt
          FROM dues d JOIN users u ON u.id = d.user_id WHERE d.period_id = ? AND u.status='active'
          ORDER BY CASE d.status WHEN 'pending' THEN 0 WHEN 'rejected' THEN 1 WHEN 'unpaid' THEN 2 ELSE 3 END, u.first_name`,
       )
@@ -197,7 +204,7 @@ export default async function financeRoutes(app: FastifyInstance) {
       period: { ...p, locked: !!p.locked },
       rates,
       dues: rows.map((r) => ({
-        user: { ...publicUser({ ...r, id: r.uid }), signup_blocked: !!r.signup_blocked, squads: squadIdsOf(r.uid) },
+        user: { ...publicUser({ ...r, id: r.uid }), signup_blocked: !!r.signup_blocked, dues_exempt: !!r.dues_exempt, squads: squadIdsOf(r.uid) },
         plan: r.plan,
         custom_amount: r.custom_amount,
         amount: amountFor(p, r, rates),
@@ -269,6 +276,45 @@ export default async function financeRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  /**
+   * Калькулятор бюджета: дни тренировок и игр месяца, цены льда, заливки, тренера и вратарей.
+   * Хранится JSON-ом у месяца; итог становится бюджетом. Пусто — берём цены из прошлого месяца.
+   */
+  app.get<{ Params: { id: string } }>('/api/admin/periods/:id/budget', admin, async (req, reply) => {
+    const p = getPeriod(Number(req.params.id));
+    if (!p) return reply.code(404).send({ error: 'Период не найден' });
+    const prev = db.prepare('SELECT plan_json FROM periods WHERE month < ? AND plan_json IS NOT NULL ORDER BY month DESC LIMIT 1').get(p.month) as
+      | { plan_json: string }
+      | undefined;
+    // события месяца из расписания (по Тбилиси) — чтобы подтянуть дни одной кнопкой
+    const [y, m] = p.month.split('-').map(Number);
+    const from = new Date(Date.UTC(y, m - 1, 1) - 4 * 3600e3).toISOString();
+    const to = new Date(Date.UTC(y, m, 1) - 4 * 3600e3).toISOString();
+    const events = (
+      db.prepare(`SELECT type, starts_at FROM events WHERE cancelled = 0 AND starts_at >= ? AND starts_at < ? ORDER BY starts_at`).all(from, to) as {
+        type: string;
+        starts_at: string;
+      }[]
+    ).map((e) => ({ type: e.type, date: new Date(Date.parse(e.starts_at) + 4 * 3600e3).toISOString().slice(0, 10) }));
+    return {
+      plan: p.plan_json ? JSON.parse(p.plan_json) : null,
+      prev: prev ? JSON.parse(prev.plan_json) : null,
+      events,
+      budget: p.budget,
+    };
+  });
+
+  app.put<{ Params: { id: string }; Body: { plan: unknown; budget: number } }>('/api/admin/periods/:id/budget', admin, async (req, reply) => {
+    const p = getPeriod(Number(req.params.id));
+    if (!p) return reply.code(404).send({ error: 'Период не найден' });
+    const budget = Math.round(Number(req.body?.budget));
+    if (!(budget > 0)) return reply.code(400).send({ error: 'Бюджет получился нулевой — добавь дни и цены' });
+    const json = JSON.stringify(req.body?.plan ?? null);
+    if (json.length > 20000) return reply.code(400).send({ error: 'Слишком большой план' });
+    db.prepare('UPDATE periods SET plan_json = ?, budget = ? WHERE id = ?').run(json, budget, p.id);
+    return { ok: true, budget };
+  });
+
   /** Таблица должников месяца — в командный чат. */
   app.post<{ Params: { id: string } }>('/api/admin/periods/:id/debtors-post', admin, async (req, reply) => {
     const p = getPeriod(Number(req.params.id));
@@ -284,6 +330,30 @@ export default async function financeRoutes(app: FastifyInstance) {
     if (!rows.length) return reply.code(400).send({ error: 'Должников нет 🎉' });
     void postDebtorsList(p.month, rows.map((r) => ({ name: [r.first_name, r.last_name].filter(Boolean).join(' '), amount: r.amount })));
     return { posted: rows.length };
+  });
+
+  /** Освободить от взносов навсегда (вратари, тренер) — или вернуть обратно. */
+  app.put<{ Params: { userId: string }; Body: { exempt: boolean } }>('/api/admin/dues-exempt/:userId', admin, async (req, reply) => {
+    const uid = Number(req.params.userId);
+    const was = db.prepare(`SELECT dues_exempt FROM users WHERE id = ? AND status = 'active'`).get(uid) as { dues_exempt: number } | undefined;
+    if (!was) return reply.code(404).send({ error: 'Игрок не найден' });
+    db.prepare('UPDATE users SET dues_exempt = ? WHERE id = ?').run(req.body?.exempt ? 1 : 0, uid);
+    if (!!was.dues_exempt !== !!req.body?.exempt) void notifyExemptForever(uid, !!req.body?.exempt);
+    const open = db.prepare(`SELECT id FROM periods WHERE month >= ? ORDER BY month`).all(new Date(Date.now() - 31 * 864e5).toISOString().slice(0, 7)) as { id: number }[];
+    if (req.body?.exempt) {
+      for (const p of open) {
+        ensureDues(p.id);
+        refreshPollPost(p.id);
+      }
+    } else {
+      // сняли освобождение — в незакрытых месяцах пусть выберет вариант сам
+      for (const p of open)
+        db.prepare(`UPDATE dues SET plan = NULL, amount = NULL WHERE period_id = ? AND user_id = ? AND plan = 'exempt' AND status = 'unpaid' AND period_id IN (SELECT id FROM periods WHERE locked = 0)`).run(
+          p.id,
+          uid,
+        );
+    }
+    return { ok: true };
   });
 
   /** Разослать напоминания должникам прямо сейчас. */

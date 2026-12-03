@@ -637,3 +637,9 @@ textarea.input { height: auto; min-height: 84px; padding: 12px 14px; resize: ver
 .pchip .avatar.sm { width: 26px; height: 26px; font-size: 10px; }
 .pchip.sel .avatar { box-shadow: 0 0 0 2px rgba(255, 255, 255, .6); }
 .slot .avatar.sm { width: 30px; height: 30px; margin-bottom: 1px; }
+
+/* калькулятор бюджета: день в календаре — тренировка / игра */
+.bp-day { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.05; }
+.bp-day em { font-style: normal; font-size: 13px; min-height: 14px; }
+.bp-day.training { background: color-mix(in srgb, var(--falcon) 22%, var(--surface-2)); }
+.bp-day.game { background: color-mix(in srgb, #c98612 28%, var(--surface-2)); }

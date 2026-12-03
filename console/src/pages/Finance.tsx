@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Ban, BellRing, ClipboardList, Eye, Lock, Play, Plus, Settings2, Unlock } from 'lucide-react';
+import { Ban, BellRing, Calculator, ClipboardList, Eye, Lock, Play, Plus, Settings2, Unlock } from 'lucide-react';
+import { BudgetPlanner, FinalRates } from '@shared/BudgetPlanner';
 import Drawer from '../Drawer';
 import { api, type DueStatus, type Period, type Plan, type PublicUser, type Rates } from '@shared/api';
 import { DUE_STATUS, fmt, PLAN_LABEL } from '@shared/format';
@@ -7,7 +8,7 @@ import { ask, askText, copyText, ProofImage, Sheet, Spinner, SquadChip, toast, u
 
 type PeriodRow = Period & { rates: Rates; counts: Partial<Record<DueStatus, number>> };
 interface DueItem {
-  user: PublicUser & { signup_blocked: boolean; squads: number[] };
+  user: PublicUser & { signup_blocked: boolean; dues_exempt?: boolean; squads: number[] };
   plan: Plan | null;
   custom_amount: number | null;
   amount: number | null;
@@ -33,6 +34,7 @@ export default function ConsoleFinance() {
   const [debtors, setDebtors] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [budgetOpen, setBudgetOpen] = useState(false);
   const { busy, run } = useAction();
   const reloadAll = () => Promise.all([periods.reload(), detail.reload(), refresh()]);
 
@@ -194,6 +196,9 @@ export default function ConsoleFinance() {
               </button>
             </>
           )}
+          <button className="btn secondary sm" onClick={() => setBudgetOpen(true)}>
+            <Calculator size={15} /> Бюджет · {fmt.gel(d.period.budget)}
+          </button>
           <button className="icon-btn" title="Бюджет и проценты" onClick={() => setSettingsOpen(true)}>
             <Settings2 size={17} />
           </button>
@@ -204,6 +209,15 @@ export default function ConsoleFinance() {
             Бюджет {fmt.gel(d.period.budget)} · полный {fmt.gel(d.rates.full)} × {d.rates.nFull} · частичный {fmt.gel(d.rates.partial)} × {d.rates.nPartial} · донат{' '}
             {fmt.gel(d.rates.donation)} × {d.rates.nDonation}
           </span>
+        </div>
+      )}
+
+      {d && !d.period.locked && (
+        <div className="c-card pad" style={{ marginBottom: 14, maxWidth: 760 }}>
+          <b>Суммы взноса</b>
+          <div style={{ marginTop: 8 }}>
+            <FinalRates period={d.period} rates={d.rates} onSaved={reloadAll} />
+          </div>
         </div>
       )}
 
@@ -276,19 +290,29 @@ export default function ConsoleFinance() {
                     <select
                       className="input"
                       style={{ height: 32, width: 140, padding: '0 8px' }}
-                      value={x.custom_amount != null ? 'custom' : (x.plan ?? '')}
+                      value={x.user.dues_exempt ? 'forever' : x.custom_amount != null ? 'custom' : (x.plan ?? '')}
                       onChange={async (e) => {
+                        if (e.target.value === 'forever' || e.target.value === 'unforever') {
+                          const on = e.target.value === 'forever';
+                          if (!(await ask(on ? `Освободить ${x.user.name} от взносов навсегда? Каждый новый месяц — сразу «Освобождён». Бот ему напишет.` : `Снять с ${x.user.name} освобождение навсегда?`))) return;
+                          return run(async () => {
+                            await api.put(`/api/admin/dues-exempt/${x.user.id}`, { exempt: on });
+                            await reloadAll();
+                          }, on ? 'Освобождён навсегда' : 'Освобождение снято');
+                        }
                         if (e.target.value !== 'custom') return patchDue(x, { plan: e.target.value || null, custom_amount: null }, 'Вариант изменён');
                         const v = await askText(`Своя сумма для ${x.user.name}, ₾\nНовичок посреди месяца, разовый донат…`, x.custom_amount != null ? String(x.custom_amount) : '', 'например 150');
                         if (v && Number(v) >= 0) void patchDue(x, { custom_amount: Number(v) }, `Назначено ${Number(v)} ₾`);
                       }}
                     >
                       <option value="">— не выбран</option>
-                      {(['full', 'partial', 'donation', 'exempt'] as Plan[]).map((p) => (
+                      {(['full', 'partial', 'donation', 'skip', 'exempt'] as Plan[]).map((p) => (
                         <option key={p} value={p}>
                           {PLAN_LABEL[p]}
                         </option>
                       ))}
+                      {x.user.dues_exempt ? <option value="unforever">Снять «навсегда»</option> : null}
+                      <option value="forever">{x.user.dues_exempt ? 'Освобождён навсегда' : 'Освободить навсегда…'}</option>
                       <option value="custom">{x.custom_amount != null ? `Своя сумма · ${x.custom_amount} ₾` : 'Своя сумма…'}</option>
                     </select>
                   </td>
@@ -297,7 +321,9 @@ export default function ConsoleFinance() {
                   </td>
                   <td>
                     {x.plan === 'exempt' && x.custom_amount == null ? (
-                      <span className="chip ok">Освобождён</span>
+                      <span className="chip ok">{x.user.dues_exempt ? 'Освобождён навсегда' : 'Освобождён'}</span>
+                    ) : x.plan === 'skip' && x.custom_amount == null ? (
+                      <span className="chip">Не ходит</span>
                     ) : !d?.period.locked ? (
                       <span className="chip info">{chosen(x) ? 'Проголосовал' : 'Не выбрал'}</span>
                     ) : (
@@ -342,6 +368,19 @@ export default function ConsoleFinance() {
 
       <CreatePeriod open={createOpen} onClose={() => setCreateOpen(false)} onCreated={async (id) => { await periods.reload(); setPid(id); }} />
       {d && <PeriodSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} period={d.period} onSaved={reloadAll} />}
+      {d && (
+        <Drawer open={budgetOpen} onClose={() => setBudgetOpen(false)} title={`Бюджет · ${fmt.month(d.period.month)}`}>
+          {budgetOpen && (
+            <BudgetPlanner
+              period={d.period}
+              onSaved={async () => {
+                await reloadAll();
+                setBudgetOpen(false);
+              }}
+            />
+          )}
+        </Drawer>
+      )}
       <ProofSheet item={proof} onClose={() => setProof(null)} busy={busy} onPatch={patchDue} />
       <Sheet open={!!debtors} onClose={() => setDebtors(null)} title="Список должников">
         <pre className="card" style={{ whiteSpace: 'pre-wrap', margin: 0, font: 'inherit' }}>{debtors}</pre>

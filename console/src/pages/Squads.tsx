@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
-import { api, type Squad } from '@shared/api';
-import { ask, Spinner, useAction, useApi, useMe } from '@shared/ui';
+import { ChevronDown, Pencil, Plus } from 'lucide-react';
+import { api, type PublicUser, type Squad } from '@shared/api';
+import { POS_SHORT } from '@shared/format';
+import { ask, Avatar, Nick, Spinner, useAction, useApi, useMe } from '@shared/ui';
 import Drawer from '../Drawer';
 
 const COLORS = ['#2b88cf', '#1f9d6b', '#c98612', '#8a4fd8', '#d64545', '#0d1f2d'];
@@ -10,7 +11,8 @@ const EMPTY = { name: '', short: '', color: COLORS[0], division: '', sort: 0 };
 export default function Squads() {
   const { refresh } = useMe();
   const { data, loading, reload } = useApi<Squad[]>('/api/squads');
-  const roster = useApi<{ id: number; squads: number[] }[]>('/api/roster');
+  const roster = useApi<(PublicUser & { squads: number[] })[]>('/api/roster');
+  const [openId, setOpenId] = useState<number | null>(null);
   const [edit, setEdit] = useState<(typeof EMPTY & { id?: number }) | null>(null);
   const { busy, run } = useAction();
   if (loading) return <Spinner />;
@@ -34,19 +36,55 @@ export default function Squads() {
           <Plus size={18} /> Состав
         </button>
       </div>
-      <div className="c-grid three">
-        {(data ?? []).map((s) => (
-          <button key={s.id} className="c-card pad" style={{ border: 0, textAlign: 'left', cursor: 'pointer', borderTop: `6px solid ${s.color}` }} onClick={() => setEdit({ ...s, division: s.division ? String(s.division) : '' })}>
-            <div className="hstack">
-              <span className="chip" style={{ background: `${s.color}22`, color: s.color }}>
-                {s.short}
-              </span>
-              <span className="muted small">{s.division ? `${s.division} дивизион` : ''}</span>
+      <div className="c-grid three" style={{ alignItems: 'start' }}>
+        {(data ?? []).map((s) => {
+          const members = (roster.data ?? [])
+            .filter((u) => u.squads.includes(s.id))
+            .sort((a, b) => (a.position === 'G' ? 1 : 0) - (b.position === 'G' ? 1 : 0) || a.name.localeCompare(b.name, 'ru'));
+          const open = openId === s.id;
+          return (
+            <div key={s.id} className="c-card pad" style={{ borderTop: `6px solid ${s.color}` }}>
+              <div className="between">
+                <div className="hstack">
+                  <span className="chip" style={{ background: `${s.color}22`, color: s.color }}>
+                    {s.short}
+                  </span>
+                  <span className="muted small">{s.division ? `${s.division} дивизион` : ''}</span>
+                </div>
+                <button className="icon-btn" title="Изменить состав" onClick={() => setEdit({ ...s, division: s.division ? String(s.division) : '' })}>
+                  <Pencil size={16} />
+                </button>
+              </div>
+              <div style={{ fontSize: 22, fontWeight: 800, marginTop: 8 }}>{s.name}</div>
+              <button
+                className="btn ghost sm"
+                style={{ marginTop: 6, paddingLeft: 0 }}
+                onClick={() => setOpenId(open ? null : s.id)}
+              >
+                {count(s.id)} игроков <ChevronDown size={16} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
+              </button>
+              {open && (
+                <div className="list" style={{ marginTop: 8 }}>
+                  {members.map((u) => (
+                    <div key={u.id} className="row" style={{ padding: '6px 0' }}>
+                      <Avatar user={u} size="sm" />
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <div className="title">
+                          <Nick user={u} text={u.name} />
+                        </div>
+                      </div>
+                      <span className="muted small">
+                        {u.number != null ? `#${u.number} · ` : ''}
+                        {u.position ? POS_SHORT[u.position] : '—'}
+                      </span>
+                    </div>
+                  ))}
+                  {!members.length && <div className="muted small">Пока никого — игроков добавляют в «Игроках».</div>}
+                </div>
+              )}
             </div>
-            <div style={{ fontSize: 22, fontWeight: 800, marginTop: 8 }}>{s.name}</div>
-            <div className="muted">{count(s.id)} игроков</div>
-          </button>
-        ))}
+          );
+        })}
       </div>
       <Drawer open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Состав' : 'Новый состав'}>
         {edit && (

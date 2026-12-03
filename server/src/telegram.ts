@@ -217,7 +217,7 @@ function english(id: number): boolean {
 }
 
 const monthEn = (month: string) => new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'));
-const planEn: Record<string, string> = { full: 'Full', partial: 'Partial', donation: 'Donation', exempt: 'Exempt' };
+const planEn: Record<string, string> = { full: 'Full', partial: 'Partial', donation: 'Donation', exempt: 'Exempt', skip: 'Not playing this month' };
 const eventEn = (e: EventRow) => {
   const date = new Intl.DateTimeFormat('en-GB', { timeZone: config.tz, weekday: 'short', day: 'numeric', month: 'long' }).format(new Date(e.starts_at));
   return (e.type === 'game' ? 'Game' : 'Practice') + (e.title ? ' · ' + esc(e.title) : '') + ' · ' + date + ', ' + fmtTime(e.starts_at);
@@ -380,8 +380,11 @@ export function renderFor(e: EventRow, highlight?: number, en = false) {
   });
 }
 
+/** Слово тренера под пятёрками (подпись к фото — до 1024 символов, заметка до 600). */
+const coachNote = (e: EventRow, en = false) => (e.coach_note?.trim() ? `\n\n💬 <b>${en ? 'Coach' : 'Тренер'}:</b> ${esc(e.coach_note.trim())}` : '');
+
 export function notifyLineupPublished(e: EventRow) {
-  const caption = `📋 <b>Пятёрки готовы!</b> ${e.type === 'game' ? 'Игра' : 'Тренировка'} ${dayWord(e.starts_at)}, ${fmtTime(e.starts_at)}.\nКаждому написал в личку, где он играет 👀`;
+  const caption = `📋 <b>Пятёрки готовы!</b> ${e.type === 'game' ? 'Игра' : 'Тренировка'} ${dayWord(e.starts_at)}, ${fmtTime(e.starts_at)}.\nКаждому написал в личку, где он играет 👀${coachNote(e)}`;
   return sendPhoto(teamFor(e), renderFor(e), caption, [[{ text: '📋 Открыть в приложении', url: appLink(`e${e.id}`) }]]);
 }
 
@@ -405,7 +408,7 @@ export async function notifyLineupPersonal(e: EventRow, items: { user_id: number
   items.filter((i) => !isGuest(i.user_id)).forEach((i, idx) => {
     const en = english(i.user_id);
     const team = i.team === 'dark' ? ' for Team Dark' : i.team === 'light' ? ' for Team Light' : '';
-    const caption = en ? `🦅 ${eventEn(e)}\nYou’re ${i.line === 0 ? 'in goal' : 'on line ' + i.line}${team}. Your position is highlighted on the diagram.` : lineupCaption(e, i);
+    const caption = (en ? `🦅 ${eventEn(e)}\nYou’re ${i.line === 0 ? 'in goal' : 'on line ' + i.line}${team}. Your position is highlighted on the diagram.` : lineupCaption(e, i)) + coachNote(e, en);
     db.prepare('INSERT INTO notifications(user_id, text, link) VALUES(?,?,?)').run(i.user_id, stripHtml(caption), `e${e.id}`);
     if (config.testChatId && idx >= TEST_CAP) return void skipped++;
     void sendPhoto(i.user_id, renderFor(e, i.user_id, en), caption, [[{ text: en ? '📋 Open in app' : '📋 Открыть в приложении', url: appLink(`e${e.id}`) }]]);
@@ -413,9 +416,17 @@ export async function notifyLineupPersonal(e: EventRow, items: { user_id: number
   if (skipped) void sendMessage(config.testChatId, `<i>🧪 тест · ещё ${skipped} личных схем не отправлено (лимит ${TEST_CAP}). В проде получит каждый.</i>`);
 }
 
+/** Тренер поменял слово к уже опубликованным пятёркам тренировки — отдельным сообщением в топик. */
+export function notifyCoachNote(e: EventRow) {
+  if (!e.coach_note?.trim()) return;
+  return sendMessage(teamFor(e), `💬 <b>Тренер к тренировке ${dayWord(e.starts_at)}, ${fmtTime(e.starts_at)}:</b>\n${esc(e.coach_note.trim())}`, [
+    [{ text: '📋 Пятёрки в приложении', url: appLink(`e${e.id}`) }],
+  ]);
+}
+
 /* ---------- взносы ---------- */
 
-const PLAN_NAME: Record<string, string> = { full: '🔵 Полный', partial: '🟢 Частичный', donation: '💙 Донат', exempt: 'Освобождён' };
+const PLAN_NAME: Record<string, string> = { full: '🔵 Полный', partial: '🟢 Частичный', donation: '💙 Донат', exempt: 'Освобождён', skip: '🚫 Не буду ходить' };
 
 interface PollPeriod {
   id: number;
@@ -445,6 +456,7 @@ function pollText(per: PollPeriod) {
     `🔵 <b>Полный</b> — все тренировки + чемпионат · <b>${n('full')}</b>`,
     `🟢 <b>Частичный</b> (${Math.round(per.partial_ratio * 100)}%) — до 1 тренировки в неделю + чемпионат · <b>${n('partial')}</b>`,
     `💙 <b>Донат</b> (${per.donation_amount} ₾) — без чемпионата, поддержать команду · <b>${n('donation')}</b>`,
+    `🚫 <b>Не буду ходить</b> в этом месяце — 0 ₾ · <b>${n('skip')}</b>`,
     '',
     per.locked ? '✅ Опрос закрыт — сбор начат, суммы пришли в личку.' : '🧮 Суммы посчитаем, когда все выберут, — и пришлём каждому лично.',
   ].join('\n');
@@ -459,6 +471,7 @@ function pollButtons(per: PollPeriod): Button[][] {
       { text: '🟢 Частичный', callback_data: `plan:${per.id}:partial` },
       { text: '💙 Донат', callback_data: `plan:${per.id}:donation` },
     ],
+    [{ text: '🚫 Не буду ходить', callback_data: `plan:${per.id}:skip` }],
     ...open,
   ];
 }
@@ -543,10 +556,21 @@ export function postDebtorsList(month: string, rows: { name: string; amount: num
 export function notifyDueSetByAdmin(userId: number, month: string, plan: string | null, amount: number | null, locked: boolean) {
   if (plan === 'exempt' && (amount ?? 0) === 0)
     return dm(userId, english(userId) ? `🙌 You’re exempt from dues for ${monthEn(month)}.` : `🙌 Ты освобождён от взноса за ${monthName(month)}. Ничего платить не нужно.`, 'finance');
-  if (!locked) return;
+  if (!locked || plan === 'skip' || (amount ?? 0) <= 0) return;
   return dm(
     userId,
     english(userId) ? `💰 ${monthEn(month)} dues (${plan ? planEn[plan] ?? plan : 'custom amount'}): ${amount ?? 0} ₾. Transfer the amount and attach a screenshot in the app.` : `💰 Взнос за ${monthName(month)}: ${plan ? PLAN_NAME[plan] ?? plan : 'своя сумма'} — ${amount ?? 0} ₾.\nПереведи и прикрепи скрин в приложении 👇`,
+    'finance',
+  );
+}
+
+/** Освободили от взносов навсегда. */
+export function notifyExemptForever(userId: number, on: boolean) {
+  return dm(
+    userId,
+    english(userId)
+      ? on ? '🙌 You’re exempt from team dues from now on. Nothing to pay or choose.' : 'ℹ️ Your permanent dues exemption was removed. Choose an option in the next poll.'
+      : on ? '🙌 Ты освобождён от взносов навсегда. Ничего выбирать и платить не нужно.' : 'ℹ️ Освобождение от взносов снято. В опросе выбери свой вариант.',
     'finance',
   );
 }
@@ -843,6 +867,25 @@ export function reminderRsvp(userId: number, e: EventRow) {
   ]);
 }
 
+/** После тренировки — тренеру: отметь, кто реально был (пришёл без записи, гости, ушёл после записи). */
+export function reminderAttendance(userId: number, e: EventRow, signed: number) {
+  const what = e.type === 'game' ? 'игре' : 'тренировке';
+  return dm(
+    userId,
+    english(userId)
+      ? `📋 ${eventEn(e)} is over. ${signed} signed up — please check who actually came (walk-ins, guests, no-shows).`
+      : `📋 Как прошло на ${what} ${fmtDay(e.starts_at).toLowerCase()}? Записалось ${signed}.\n\nОтметь, кто реально был: кто пришёл без записи, гости, кто записался и не пришёл. Так посещаемость будет честной 👇`,
+    `e${e.id}`,
+    [[{ text: english(userId) ? '✅ Mark attendance' : '✅ Отметить, кто был', url: appLink(`e${e.id}`) }]],
+  );
+}
+
+/** Кому слать про отметку: тренерам, а если их нет — админам. */
+export function attendanceCheckers() {
+  const coaches = idsWithRole('coach');
+  return coaches.length ? coaches : idsWithRole('admin');
+}
+
 /* ---------- long polling: /start, /chatid, кнопки ---------- */
 
 interface Update {
@@ -1028,6 +1071,7 @@ export async function handleUpdate(u: Update) {
     const err = setPlan(per, actor.id, b as Plan);
     if (err) return answer(cq.id, en ? callbackErrors[err] ?? err : err, true);
     refreshPollPost(per.id);
+    if (b === 'skip') return answer(cq.id, en ? 'Got it — no dues this month. See you next month! 👋' : 'Понял, в этом месяце без взноса. Ждём в следующем! 👋');
     return answer(cq.id, en ? `Saved: ${planEn[b] ?? b}. I’ll send your amount when collection opens.` : `Записал: ${PLAN_NAME[b] ?? b}. Сумму пришлю, когда начнём сбор 🧮`);
   }
 

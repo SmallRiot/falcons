@@ -49,7 +49,7 @@ export default async function consoleRoutes(app: FastifyInstance) {
     db.prepare(
       `INSERT INTO signups(event_id, user_id, status, attended, created_at) VALUES(?,?,?,?,?)
        ON CONFLICT(event_id, user_id) DO UPDATE SET attended = excluded.attended`,
-    ).run(event_id, user_id, present ? 'in' : 'out', att, nowIso());
+    ).run(event_id, user_id, 'out', att, nowIso()); // без записи: в «Идут» не попадает, но засчитывается по отметке
     return { ok: true };
   });
 

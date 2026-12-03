@@ -175,9 +175,10 @@ export interface EventDetail extends EventSummary {
   players: (PublicUser & { reserve: boolean })[];
   notGoing: PublicUser[];
   lineup: LineupItem[];
+  coach_note: string | null;
 }
 
-export type Plan = 'full' | 'partial' | 'donation' | 'exempt';
+export type Plan = 'full' | 'partial' | 'donation' | 'exempt' | 'skip';
 export type DueStatus = 'unpaid' | 'pending' | 'paid' | 'rejected';
 
 export interface Period {
@@ -188,6 +189,9 @@ export interface Period {
   donation_amount: number;
   locked: boolean;
   due_date: string | null;
+  /** итоговые ставки руками (только админу) */
+  manual_full?: number | null;
+  manual_partial?: number | null;
 }
 export interface Rates {
   full: number;
@@ -198,6 +202,10 @@ export interface Rates {
   nDonation: number;
   nUndecided: number;
   total: number;
+  /** по расчёту из бюджета и голосов (только админу) */
+  calcFull?: number;
+  calcPartial?: number;
+  manual?: boolean;
 }
 export interface Account {
   id: number;

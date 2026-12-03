@@ -28,10 +28,12 @@ export default function LineupBoard() {
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
+  const [note, setNote] = useState('');
 
   useEffect(() => {
     if (!ev || inited.current === ev.id) return;
     inited.current = ev.id;
+    setNote(ev.coach_note ?? '');
     const going = new Set(ev.players.map((p) => p.id));
     setLineup(ev.lineup.filter((i) => going.has(i.user_id)));
     setSplit(ev.lineup.length ? ev.lineup.some((l) => l.team !== '') : ev.type === 'training');
@@ -96,7 +98,7 @@ export default function LineupBoard() {
   const save = async (publish: boolean) => {
     setBusy(true);
     try {
-      const r = await api.put<{ notified: number }>(`/api/events/${ev.id}/lineup`, { items: lineup.filter((i) => i.line <= nLines), publish });
+      const r = await api.put<{ notified: number }>(`/api/events/${ev.id}/lineup`, { items: lineup.filter((i) => i.line <= nLines), publish, coach_note: note });
       toast(publish ? `Опубликовано · картинка ушла в чат, ${r.notified} игрокам в личку` : 'Черновик сохранён');
       return true;
     } catch (e) {
@@ -236,6 +238,18 @@ export default function LineupBoard() {
             ))}
             {!pool.length && <div className="muted small center" style={{ padding: 16 }}>{ev.players.length ? 'Все расставлены 👌' : 'Никто не записался'}</div>}
           </div>
+          <label className="field" style={{ marginTop: 12 }}>
+            <span>Слово тренера (необязательно)</span>
+            <textarea
+              className="input"
+              rows={4}
+              maxLength={600}
+              value={note}
+              placeholder={ev.type === 'game' ? 'Как играем, на что обратить внимание…' : 'Что отрабатываем, что взять с собой…'}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <span className="muted small">{ev.type === 'game' ? 'Уйдёт каждому в личку вместе с его пятёркой.' : 'Уйдёт в общий чат вместе с пятёрками.'}</span>
+          </label>
         </div>
 
         <div className={`teams ${split ? 'two' : ''}`}>

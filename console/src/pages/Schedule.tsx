@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Ban, BellRing, LayoutGrid, Pencil, Plus } from 'lucide-react';
-import { api, type EventSummary } from '@shared/api';
+import { Ban, BellRing, ClipboardCheck, LayoutGrid, Pencil, Plus, Users } from 'lucide-react';
+import { AttendanceMark } from '@shared/AttendanceMark';
+import { api, type EventDetail, type EventSummary } from '@shared/api';
 import { DEFAULT_LOCATION, fmt, fromLocalInput, plural, toLocalInput } from '@shared/format';
 import { DatesPicker } from '@shared/DatesPicker';
-import { ask, Segmented, Spinner, SquadChip, SquadPicker, toast, useAction, useApi, useMe } from '@shared/ui';
+import { ask, Avatar, Nick, Segmented, Spinner, SquadChip, SquadPicker, toast, useAction, useApi, useMe, UserTags } from '@shared/ui';
 import Drawer from '../Drawer';
 
 type Scope = 'upcoming' | 'past';
@@ -18,6 +19,7 @@ export default function Schedule() {
   const [squad, setSquad] = useState(0);
   const { data, loading, reload } = useApi<EventSummary[]>(`/api/events?all=1&scope=${scope}`, [scope]);
   const [edit, setEdit] = useState<EventSummary | 'new' | null>(null);
+  const [roster, setRoster] = useState<EventSummary | null>(null);
   const { busy, run } = useAction();
 
   const rows = (data ?? [])
@@ -95,8 +97,10 @@ export default function Schedule() {
                     )}
                   </td>
                   <td className="num">
-                    <b>{e.going}</b>
-                    {e.capacity ? <span className="muted"> / {e.capacity}</span> : null}
+                    <button className="btn ghost xs" title="Кто идёт" onClick={() => setRoster(e)}>
+                      <Users size={14} /> <b>{e.going}</b>
+                      {e.capacity ? <span className="muted"> / {e.capacity}</span> : null}
+                    </button>
                   </td>
                   <td className="num muted">{e.out}</td>
                   <td>{e.lineup_published ? <span className="chip ok">опубликованы</span> : <span className="muted">—</span>}</td>
@@ -148,6 +152,9 @@ export default function Schedule() {
           {!rows.length && <div className="muted center" style={{ padding: 32 }}>Пусто</div>}
         </div>
       )}
+      <Drawer open={!!roster} onClose={() => setRoster(null)} title={roster ? `${roster.type === 'game' ? roster.title || 'Игра' : roster.title || 'Тренировка'} · ${fmt.day(roster.starts_at)}` : ''}>
+        {roster && <RosterPanel ev={roster} onChange={reload} />}
+      </Drawer>
       <EventDrawer
         marked={scope === 'upcoming' ? (data ?? []).filter((e) => !e.cancelled).map((e) => toLocalInput(e.starts_at).slice(0, 10)) : []}
         value={edit}
@@ -158,6 +165,80 @@ export default function Schedule() {
         }}
       />
     </div>
+  );
+}
+
+/** Кто записался и кто не идёт; после начала — отметка, кто реально был. */
+function RosterPanel({ ev, onChange }: { ev: EventSummary; onChange: () => unknown }) {
+  const started = new Date(ev.starts_at).getTime() <= Date.now();
+  const [mode, setMode] = useState<'list' | 'mark'>(started && !ev.cancelled ? 'mark' : 'list');
+  const { data, reload } = useApi<EventDetail>(`/api/events/${ev.id}`, [ev.id]);
+  return (
+    <>
+      {started && !ev.cancelled && (
+        <Segmented
+          value={mode}
+          onChange={setMode}
+          options={[
+            ['mark', 'Кто был'],
+            ['list', 'Записались'],
+          ]}
+        />
+      )}
+      {mode === 'mark' ? (
+        <>
+          <div className="muted small">
+            <ClipboardCheck size={14} style={{ verticalAlign: -2 }} /> Отметь, кто реально был: пришёл без записи, гости, записался и не пришёл. Отсюда посещаемость.
+          </div>
+          <AttendanceMark
+            eventId={ev.id}
+            onChange={() => {
+              void reload();
+              onChange();
+            }}
+          />
+        </>
+      ) : !data ? (
+        <Spinner />
+      ) : (
+        <>
+          <b>Идут · {data.players.length}</b>
+          <div className="list">
+            {data.players.map((p, i) => (
+              <div key={p.id} className="row" style={{ padding: '6px 0' }}>
+                <span className="muted small" style={{ width: 18 }}>
+                  {i + 1}
+                </span>
+                <Avatar user={p} size="sm" />
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div className="title">
+                    <Nick user={p} text={p.name} />
+                  </div>
+                  <div className="meta">
+                    <UserTags user={p} compact />
+                  </div>
+                </div>
+                {p.reserve && <span className="chip warn">резерв</span>}
+                <span className="muted small">{p.number != null ? `#${p.number}` : ''}</span>
+              </div>
+            ))}
+            {!data.players.length && <div className="muted small">Пока никто</div>}
+          </div>
+          {data.notGoing.length > 0 && (
+            <>
+              <b>Не идут · {data.notGoing.length}</b>
+              <div className="chips">
+                {data.notGoing.map((p) => (
+                  <span key={p.id} className="chip">
+                    {p.name}
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </>
   );
 }
 

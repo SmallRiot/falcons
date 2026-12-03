@@ -11,6 +11,7 @@ const PLAN_DESC: Record<string, string> = {
   full: t('Хожу на все тренировки, играю в чемпионате'),
   partial: t('Тренировки не чаще 1 раза в неделю, играю в чемпионате'),
   donation: t('Не играю в чемпионате, до 2 тренировок в месяц или просто поддержать'),
+  skip: t('В этом месяце не хожу на лёд — платить ничего не нужно'),
 };
 
 export default function Finance() {
@@ -47,7 +48,8 @@ export default function Finance() {
   const price = (plan: Plan) => (plan === 'full' ? r.full : plan === 'partial' ? r.partial : r.donation);
   const exempt = !!due && due.plan === 'exempt' && due.custom_amount == null;
   const chosen = !!due && (!!due.plan || due.custom_amount != null);
-  const canPay = p.locked && chosen && !exempt && (due!.status === 'unpaid' || due!.status === 'rejected');
+  const skip = !!due && due.plan === 'skip' && due.custom_amount == null;
+  const canPay = p.locked && chosen && !exempt && !skip && (due!.status === 'unpaid' || due!.status === 'rejected');
   const canChoose = !p.locked || !chosen;
   // оплатить можно и прошлый долг
   const debtTarget = debts.find((d) => d.period_id !== p.id);
@@ -119,7 +121,7 @@ export default function Finance() {
         </div>
       ) : (
         <div className="vstack">
-          {(['full', 'partial', 'donation'] as Plan[]).map((plan) => (
+          {(['full', 'partial', 'donation', 'skip'] as Plan[]).map((plan) => (
             <button
               key={plan}
               className={`plan-opt ${due?.plan === plan ? 'on' : ''}`}
@@ -134,7 +136,7 @@ export default function Finance() {
                 </b>
                 <div className="d">{PLAN_DESC[plan]}</div>
               </div>
-              {p.locked ? <span className="price">{fmt.gel(price(plan))}</span> : plan === 'donation' ? <span className="price">{fmt.gel(p.donation_amount)}</span> : null}
+              {plan === 'skip' ? <span className="price">0 ₾</span> : p.locked ? <span className="price">{fmt.gel(price(plan))}</span> : plan === 'donation' ? <span className="price">{fmt.gel(p.donation_amount)}</span> : null}
             </button>
           ))}
           {!p.locked && (
@@ -145,7 +147,7 @@ export default function Finance() {
         </div>
       )}
 
-      {due && chosen && p.locked && !exempt && (
+      {due && chosen && p.locked && !exempt && !skip && (
         <div className="card">
           <div className="between">
             <div>

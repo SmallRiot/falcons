@@ -11,6 +11,7 @@
     "build": "npm run build -w web && npm run build -w console",
     "start": "npm run start -w server",
     "seed": "npm run seed -w server --",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w web && npm run typecheck -w console"
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web && npm run typecheck -w console",
+    "test": "node --no-warnings --test 'server/test/*.test.ts' 'shared/*.test.ts' 'arcade/*.test.mjs'"
   }
 }

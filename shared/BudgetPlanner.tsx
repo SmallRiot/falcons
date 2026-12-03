@@ -4,25 +4,13 @@ import { api, type Period, type Rates } from './api';
 import { fmt } from './format';
 import { Spinner, useAction, useApi } from './ui';
 
-type DayType = 'training' | 'game';
-type Day = { date: string; type: DayType };
-type Extra = { name: string; amount: number };
-/** План месяца: цены за выход и дни. Хранится у месяца JSON-ом. */
-export type BudgetPlan = { ice: number; flood: number; coach: number; goalie: number; goalies: number; days: Day[]; extras: Extra[] };
+import { dayCost, mergeDays, planTotal, type BudgetPlan, type Day, type DayType } from './budget';
+export type { BudgetPlan } from './budget';
 type BudgetData = { plan: BudgetPlan | null; prev: BudgetPlan | null; events: Day[]; budget: number };
 
 const EMPTY: BudgetPlan = { ice: 0, flood: 0, coach: 0, goalie: 0, goalies: 2, days: [], extras: [] };
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const pad = (n: number) => String(n).padStart(2, '0');
-
-/** Тренировка: лёд + заливка + тренер + вратари. Игра: тренер + вратари (лёд на играх не наш). */
-export function dayCost(p: BudgetPlan, type: DayType) {
-  const people = p.coach + p.goalie * p.goalies;
-  return type === 'training' ? p.ice + p.flood + people : people;
-}
-export function planTotal(p: BudgetPlan) {
-  return p.days.reduce((s, d) => s + dayCost(p, d.type), 0) + p.extras.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-}
 
 /**
  * Калькулятор бюджета месяца: цены за лёд, заливку, тренера и вратарей + дни тренировок и игр в календаре.
@@ -37,7 +25,7 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
     if (!data || p) return;
     // новый месяц — цены из прошлого, дни из расписания
     const base = data.plan ?? (data.prev ? { ...data.prev, days: [], extras: data.prev.extras ?? [] } : EMPTY);
-    setP({ ...EMPTY, ...base, days: data.plan ? base.days : dedupe(data.events) });
+    setP({ ...EMPTY, ...base, days: data.plan ? base.days : mergeDays(data.events) });
   }, [data, p]);
 
   const [y, m] = period.month.split('-').map(Number);
@@ -95,7 +83,7 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
       <div className="between">
         <b>Дни · {fmt.month(period.month)}</b>
         <div className="hstack" style={{ gap: 6 }}>
-          <button type="button" className="btn ghost sm" onClick={() => set('days', dedupe(data.events))} title="Взять тренировки и игры месяца из расписания">
+          <button type="button" className="btn ghost sm" onClick={() => set('days', mergeDays(data.events))} title="Взять тренировки и игры месяца из расписания">
             Из расписания
           </button>
           {p.days.length > 0 && (
@@ -205,13 +193,6 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
     </div>
   );
 }
-
-const dedupe = (days: Day[]) => {
-  // в один день и игра, и тренировка — считаем игрой (платим тренеру и вратарям один раз)
-  const m = new Map<string, DayType>();
-  for (const d of days) m.set(d.date, m.get(d.date) === 'game' ? 'game' : d.type);
-  return [...m.entries()].map(([date, type]) => ({ date, type })).sort((a, b) => a.date.localeCompare(b.date));
-};
 
 /**
  * Итоговые суммы взноса: расчёт из бюджета и голосов + три окошка руками (круглые, с запасом на риски).

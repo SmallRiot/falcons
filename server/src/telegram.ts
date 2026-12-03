@@ -867,25 +867,6 @@ export function reminderRsvp(userId: number, e: EventRow) {
   ]);
 }
 
-/** После тренировки — тренеру: отметь, кто реально был (пришёл без записи, гости, ушёл после записи). */
-export function reminderAttendance(userId: number, e: EventRow, signed: number) {
-  const what = e.type === 'game' ? 'игре' : 'тренировке';
-  return dm(
-    userId,
-    english(userId)
-      ? `📋 ${eventEn(e)} is over. ${signed} signed up — please check who actually came (walk-ins, guests, no-shows).`
-      : `📋 Как прошло на ${what} ${fmtDay(e.starts_at).toLowerCase()}? Записалось ${signed}.\n\nОтметь, кто реально был: кто пришёл без записи, гости, кто записался и не пришёл. Так посещаемость будет честной 👇`,
-    `e${e.id}`,
-    [[{ text: english(userId) ? '✅ Mark attendance' : '✅ Отметить, кто был', url: appLink(`e${e.id}`) }]],
-  );
-}
-
-/** Кому слать про отметку: тренерам, а если их нет — админам. */
-export function attendanceCheckers() {
-  const coaches = idsWithRole('coach');
-  return coaches.length ? coaches : idsWithRole('admin');
-}
-
 /* ---------- long polling: /start, /chatid, кнопки ---------- */
 
 interface Update {

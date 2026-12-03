@@ -12,7 +12,7 @@ import { ANNOUNCE_DAYS, config } from './config.ts';
 const TEST_CAP = 5;
 import { db, getSetting, nowIso } from './db.ts';
 import { debtsOf } from './finance.ts';
-import { notifyEventCreated, notifyBirthdays, sendMessage, reminderDues, reminderPlan, reminderRsvp, reminderSharpening, reminderAttendance, attendanceCheckers, reminderGuestFees, monthName } from './telegram.ts';
+import { notifyEventCreated, notifyBirthdays, sendMessage, reminderDues, reminderPlan, reminderRsvp, reminderSharpening, reminderGuestFees, monthName } from './telegram.ts';
 import { getEvent, type EventRow } from './signup.ts';
 import { eventAudience } from './squads.ts';
 
@@ -150,26 +150,6 @@ export async function runReminders(force = false) {
       sent++;
     }
   }
-  // 5. тренировка/игра закончилась — тренеру отметить, кто реально был (один раз, утром, если кончилась ночью)
-  const ended = db
-    .prepare(
-      `SELECT * FROM events WHERE cancelled = 0
-       AND datetime(starts_at, '+' || duration_min || ' minutes') < datetime(?) AND starts_at > ?`,
-    )
-    .all(new Date(Date.now() - 20 * 60e3).toISOString(), new Date(Date.now() - 36 * 3600e3).toISOString()) as unknown as EventRow[];
-  for (const e of ended) {
-    const signed = (db.prepare(`SELECT COUNT(*) c FROM signups WHERE event_id = ? AND status = 'in'`).get(e.id) as { c: number }).c;
-    const marked = (db.prepare(`SELECT COUNT(*) c FROM signups WHERE event_id = ? AND attended IS NOT NULL`).get(e.id) as { c: number }).c;
-    if (!signed || marked) continue; // пустое событие или уже отметили
-    for (const uid of attendanceCheckers()) {
-      const key = `att:${e.id}:${uid}`;
-      if (!isDue(key, 24 * 365)) continue;
-      if (budget()) await reminderAttendance(uid, e, signed);
-      markSent(key);
-      sent++;
-    }
-  }
-
   if (skipped)
     void sendMessage(
       config.testChatId,

@@ -4,7 +4,8 @@ import { db, nowIso, publicUser, rolesOf, type UserRow } from '../db.ts';
 import { debtsOf } from '../finance.ts';
 import { allSquads, squadIdsOf } from '../squads.ts';
 import { config } from '../config.ts';
-import { notifyBirthdays } from '../telegram.ts';
+import { notifyBirthdays, notifyGuestFee } from '../telegram.ts';
+import { getEvent, isGuestRole, myFee, syncGuestFee } from '../signup.ts';
 import { markSent } from '../reminders.ts';
 
 /** Данные для десктопной консоли: таблицы посещаемости игр и тренировок. */
@@ -50,6 +51,16 @@ export default async function consoleRoutes(app: FastifyInstance) {
       `INSERT INTO signups(event_id, user_id, status, attended, created_at) VALUES(?,?,?,?,?)
        ON CONFLICT(event_id, user_id) DO UPDATE SET attended = excluded.attended`,
     ).run(event_id, user_id, 'out', att, nowIso()); // без записи: в «Идут» не попадает, но засчитывается по отметке
+    // гость по Telegram платит за каждый выход: был — появляется оплата (и реквизиты в личку), не был — неоплаченную убираем
+    const e = getEvent(event_id)!;
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(user_id) as UserRow | undefined;
+    if (u && isGuestRole(u)) {
+      const had = !!myFee(event_id, user_id);
+      const s = (db.prepare('SELECT status FROM signups WHERE event_id = ? AND user_id = ?').get(event_id, user_id) as { status: string }).status;
+      syncGuestFee(e, u, present === null ? (s === 'in' ? 'in' : null) : present ? 'in' : null);
+      const fee = myFee(event_id, user_id);
+      if (fee && !had) void notifyGuestFee(user_id, e, fee.amount);
+    }
     return { ok: true };
   });
 

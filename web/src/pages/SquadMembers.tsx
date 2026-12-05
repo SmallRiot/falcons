@@ -1,3 +1,4 @@
+import { compareRoster, rosterName } from '@shared/roster';
 import { t } from '@shared/i18n';
 import { useState } from 'react';
 import { Search, Shield } from 'lucide-react';
@@ -26,7 +27,7 @@ export default function SquadMembers() {
   const rows = (data ?? [])
     .filter((u) => u.status === 'active' && !u.roles.includes('guest'))
     .filter((u) => (filter === 0 ? true : filter === 'none' ? !u.squads.length : u.squads.includes(filter)))
-    .filter((u) => !q || `${u.name} ${u.number ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+    .filter((u) => !q || `${rosterName(u)} ${u.name} ${u.number ?? ''}`.toLowerCase().includes(q.toLowerCase())).sort(compareRoster);
   const noSquad = (data ?? []).filter((u) => u.status === 'active' && !u.roles.includes('guest') && !u.squads.length).length;
 
   return (
@@ -60,7 +61,7 @@ export default function SquadMembers() {
             <div key={u.id} className="row" style={{ flexWrap: 'wrap' }}>
               <Avatar user={u} size="sm" />
               <div className="grow">
-                <div className="title">{u.name}</div>
+                <div className="title">{rosterName(u)}</div>
                 <div className="meta">
                   {u.number != null ? `#${u.number} · ` : ''}
                   {u.position ? POS_SHORT[u.position] : t('позиция не указана')}

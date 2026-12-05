@@ -126,7 +126,7 @@ export interface Squad {
 }
 
 export interface Me {
-  user: PublicUser & { roles: Role[]; status: 'pending' | 'active' | 'rejected'; signup_blocked: boolean; squads?: number[]; profile_complete?: boolean; owner?: boolean };
+  user: PublicUser & { roles: Role[]; status: 'pending' | 'active' | 'rejected'; signup_blocked: boolean; squads?: number[]; profile_complete?: boolean; owner?: boolean; honorariaCoach?: boolean };
   squads?: Squad[];
   debts?: { period_id: number; month: string; amount: number; status: string; comment: string | null }[];
   sharpeningDebt?: { count: number; total: number } | null;

@@ -16,7 +16,7 @@ import {
   refreshPollPost,
 } from '../telegram.ts';
 import { readUpload } from '../uploads.ts';
-import { squadIdsOf } from '../squads.ts';
+import { EVENT_DIVISION_SQL, squadIdsOf } from '../squads.ts';
 import { markSent, runReminders } from '../reminders.ts';
 
 const getPeriod = (id: number) => db.prepare('SELECT * FROM periods WHERE id = ?').get(id) as Period | undefined;
@@ -291,11 +291,12 @@ export default async function financeRoutes(app: FastifyInstance) {
     const from = new Date(Date.UTC(y, m - 1, 1) - 4 * 3600e3).toISOString();
     const to = new Date(Date.UTC(y, m, 1) - 4 * 3600e3).toISOString();
     const events = (
-      db.prepare(`SELECT type, starts_at FROM events WHERE cancelled = 0 AND starts_at >= ? AND starts_at < ? ORDER BY starts_at`).all(from, to) as {
+      db.prepare(`SELECT type, starts_at, ${EVENT_DIVISION_SQL} division FROM events e WHERE cancelled = 0 AND starts_at >= ? AND starts_at < ? ORDER BY starts_at`).all(from, to) as {
         type: string;
         starts_at: string;
+        division: number | null;
       }[]
-    ).map((e) => ({ type: e.type, date: new Date(Date.parse(e.starts_at) + 4 * 3600e3).toISOString().slice(0, 10) }));
+    ).map((e) => ({ type: e.type, ...(e.type === 'game' && e.division ? { division: e.division } : {}), date: new Date(Date.parse(e.starts_at) + 4 * 3600e3).toISOString().slice(0, 10) }));
     return {
       plan: p.plan_json ? JSON.parse(p.plan_json) : null,
       prev: prev ? JSON.parse(prev.plan_json) : null,

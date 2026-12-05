@@ -2,7 +2,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { requireActive, requireRole } from '../auth.ts';
-import { uploadsDir } from '../config.ts';
+import { config, uploadsDir } from '../config.ts';
 import { db, hasRole, publicUser, rolesOf, type Role, type UserRow } from '../db.ts';
 import { debtsOf } from '../finance.ts';
 import { notifyAccessGranted, notifySignupBlocked } from '../telegram.ts';
@@ -102,14 +102,17 @@ export default async function adminRoutes(app: FastifyInstance) {
     if (!existsSync(file)) return reply.code(404).send({ error: 'Файл не найден' });
     const u = req.user;
     let allowed = hasRole(u, 'admin');
-    if (!allowed) {
+    if (name.startsWith('honorarium-')) {
+      const payment = db.prepare(`SELECT p.user_id, m.coach FROM honoraria_payments p JOIN honoraria_months m ON m.month=p.month WHERE p.proof=?`).get(name);
+      allowed = !!payment && (u.id === config.ownerId || (u.id === payment.coach && u.id === payment.user_id));
+    } else if (!allowed) {
       const due = db.prepare('SELECT user_id FROM dues WHERE proof = ?').get(name) as { user_id: number } | undefined;
       const sh = db.prepare('SELECT user_id FROM sharpenings WHERE proof = ?').get(name) as { user_id: number } | undefined;
       allowed = due?.user_id === u.id || sh?.user_id === u.id || (!!sh && hasRole(u, 'service'));
     }
     if (!allowed) return reply.code(403).send({ error: 'Нет доступа' });
     reply.header('content-type', MIME[path.extname(name)] ?? 'application/octet-stream');
-    reply.header('cache-control', 'private, max-age=86400');
+    reply.header('cache-control', name.startsWith('honorarium-') ? 'private, no-store' : 'private, max-age=86400');
     return reply.send(createReadStream(file));
   });
 

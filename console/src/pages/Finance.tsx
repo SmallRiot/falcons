@@ -371,7 +371,7 @@ export default function ConsoleFinance() {
       {d && (
         <Drawer open={budgetOpen} onClose={() => setBudgetOpen(false)} title={`Бюджет · ${fmt.month(d.period.month)}`}>
           {budgetOpen && (
-            <BudgetPlanner
+            <BudgetPlanner key={d.period.id}
               period={d.period}
               onSaved={async () => {
                 await reloadAll();

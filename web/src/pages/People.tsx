@@ -1,3 +1,4 @@
+import { compareRoster, rosterName } from '@shared/roster';
 import { t } from '@shared/i18n';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -44,9 +45,9 @@ export default function People() {
     .filter((p) =>
       group === 'all' ? true : group === 'guests' ? isGuest(p) : group === 'none' ? !p.user.tags?.length : !!p.user.tags?.some((x) => !x.guest && x.label === group),
     )
-    .filter((p) => !s || `${p.user.name} ${p.user.username ?? ''} ${p.user.number ?? ''} ${(p.user.tags ?? []).map((x) => x.label).join(' ')}`.toLowerCase().includes(s))
+    .filter((p) => !s || `${rosterName(p.user)} ${p.user.name} ${p.user.username ?? ''} ${p.user.number ?? ''} ${(p.user.tags ?? []).map((x) => x.label).join(' ')}`.toLowerCase().includes(s))
     .sort((a, b) =>
-      sort === 'ice' ? b.trainings30 + b.games30 - (a.trainings30 + a.games30) : sort === 'points' ? b.balance - a.balance : String(a.user.name).localeCompare(String(b.user.name), 'ru'),
+      sort === 'ice' ? b.trainings30 + b.games30 - (a.trainings30 + a.games30) : sort === 'points' ? b.balance - a.balance : compareRoster(a.user, b.user),
     );
   const noneCount = data.people.filter((p) => !p.user.tags?.length).length;
 
@@ -94,7 +95,7 @@ export default function People() {
         value={sort}
         onChange={setSort}
         options={[
-          ['name', t('По имени')],
+          ['name', t('По фамилии')],
           ['ice', t('Чаще на льду')],
           ['points', t('По очкам')],
         ]}
@@ -107,7 +108,7 @@ export default function People() {
               <Avatar user={p.user} />
               <div className="grow" style={{ minWidth: 0 }}>
                 <div className="title hstack" style={{ gap: 6, flexWrap: 'wrap' }}>
-                  <Nick user={p.user} text={p.user.name} />
+                  <Nick user={p.user} text={rosterName(p.user)} />
                   <UserTags user={p.user} />
                 </div>
                 <div className="meta" style={{ whiteSpace: 'normal' }}>

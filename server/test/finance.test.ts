@@ -161,3 +161,14 @@ test('админские ручки взносов закрыты от игро�
   }
   void event;
 });
+
+test('бюджет импортирует обе игры в один день с дивизионами их составов', async () => {
+  const pid = await period('2031-12', 1000);
+  for (const division of [1, 2]) {
+    const squad = db.prepare('INSERT INTO squads(name,short,division) VALUES(?,?,?)').run('Falcons','Д'+division,division);
+    const game = db.prepare("INSERT INTO events(type,starts_at) VALUES('game','2031-12-05T21:00:00.000Z')").run();
+    db.prepare('INSERT INTO event_squads(event_id,squad_id) VALUES(?,?)').run(game.lastInsertRowid,squad.lastInsertRowid);
+  }
+  const response = await call(1,'GET',`/api/admin/periods/${pid}/budget`);
+  assert.deepEqual(response.json.events,[1,2].map(division=>({date:'2031-12-06',type:'game',division})));
+});

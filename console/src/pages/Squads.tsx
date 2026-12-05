@@ -1,3 +1,4 @@
+import { compareRoster, rosterName } from '@shared/roster';
 import { useState } from 'react';
 import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import { api, type PublicUser, type Squad } from '@shared/api';
@@ -40,7 +41,7 @@ export default function Squads() {
         {(data ?? []).map((s) => {
           const members = (roster.data ?? [])
             .filter((u) => u.squads.includes(s.id))
-            .sort((a, b) => (a.position === 'G' ? 1 : 0) - (b.position === 'G' ? 1 : 0) || a.name.localeCompare(b.name, 'ru'));
+            .sort((a, b) => (a.position === 'G' ? 1 : 0) - (b.position === 'G' ? 1 : 0) || compareRoster(a,b));
           const open = openId === s.id;
           return (
             <div key={s.id} className="c-card pad" style={{ borderTop: `6px solid ${s.color}` }}>
@@ -70,7 +71,7 @@ export default function Squads() {
                       <Avatar user={u} size="sm" />
                       <div className="grow" style={{ minWidth: 0 }}>
                         <div className="title">
-                          <Nick user={u} text={u.name} />
+                          <Nick user={u} text={rosterName(u)} />
                         </div>
                       </div>
                       <span className="muted small">

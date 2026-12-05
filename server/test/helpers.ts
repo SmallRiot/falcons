@@ -58,7 +58,7 @@ export function event(e: { type?: 'training' | 'game'; inHours?: number; capacit
 export const signup = (eventId: number, userId: number, status: 'in' | 'out' = 'in') =>
   db.prepare('INSERT INTO signups(event_id, user_id, status) VALUES(?,?,?)').run(eventId, userId, status);
 
-const app = await buildServer(null);
+export const app = await buildServer(null);
 await app.ready();
 
 /** Запрос к API от имени пользователя. Возвращает код и JSON. */

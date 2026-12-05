@@ -1,3 +1,4 @@
+import { Honoraria } from '@shared/Honoraria';
 import ArcadeAdmin from './pages/ArcadeAdmin';
 import GuestFees from './pages/GuestFees';
 import { useCallback, useEffect, useState } from 'react';
@@ -60,6 +61,7 @@ export default function App() {
           <Route path="/players" element={<Players />} />
           <Route path="/games" element={<GameAttendance />} />
           <Route path="/trainings" element={<TrainingStats />} />
+          {(me.user.owner || me.user.honorariaCoach) && <Route path="/honoraria" element={<Honoraria desktop />} />}
           {admin && <Route path="/finance" element={<Finance />} />}
           {admin && <Route path="/guest-fees" element={<GuestFees />} />}
           {me.user.owner && <Route path="/arcade" element={<ArcadeAdmin />} />}

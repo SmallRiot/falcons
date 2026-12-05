@@ -8,6 +8,7 @@ import { authenticate } from './auth.ts';
 import arcadeRoutes from './routes/arcade.ts';
 import meRoutes from './routes/me.ts';
 import eventRoutes from './routes/events.ts';
+import honorariaRoutes from './routes/honoraria.ts';
 import financeRoutes from './routes/finance.ts';
 import sharpeningRoutes from './routes/sharpening.ts';
 import adminRoutes from './routes/admin.ts';
@@ -40,6 +41,7 @@ export async function buildServer(staticDir: string | null) {
     await api.register(arcadeRoutes);
     await api.register(eventRoutes);
     await api.register(financeRoutes);
+    await api.register(honorariaRoutes);
     await api.register(sharpeningRoutes);
     await api.register(adminRoutes);
     await api.register(consoleRoutes);

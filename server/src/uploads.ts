@@ -14,7 +14,7 @@ const ALLOWED: Record<string, string> = {
 };
 
 /** Читает multipart: сохраняет первый файл, возвращает имя файла и текстовые поля. */
-export async function readUpload(req: FastifyRequest) {
+export async function readUpload(req: FastifyRequest, prefix = '') {
   const fields: Record<string, string> = {};
   let file: string | null = null;
   for await (const part of req.parts()) {
@@ -25,7 +25,7 @@ export async function readUpload(req: FastifyRequest) {
         if (!ext) throw Object.assign(new Error('Нужна картинка (jpg, png, webp, heic) или pdf'), { statusCode: 400 });
         continue;
       }
-      const name = `${randomUUID()}${ext}`;
+      const name = `${prefix}${randomUUID()}${ext}`;
       await pipeline(part.file, createWriteStream(path.join(uploadsDir, name)));
       if (part.file.truncated) throw Object.assign(new Error('Файл слишком большой (до 10 МБ)'), { statusCode: 400 });
       file = name;

@@ -25,6 +25,7 @@ export default async function meRoutes(app: FastifyInstance) {
       user: {
         ...publicUser(u),
         /** владелец: только ему доступно управление игрой и магазином */
+        honorariaCoach: !!db.prepare('SELECT 1 FROM honoraria_months WHERE coach=? LIMIT 1').get(u.id),
         owner: u.id === config.ownerId,
         roles: rolesOf(u),
         status: u.status,

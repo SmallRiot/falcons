@@ -9,6 +9,7 @@ import { fmt } from '@shared/format';
 import { startRoute } from '@shared/nav';
 import Gate, { DevPicker } from './pages/Gate';
 import Rink from './pages/Rink';
+import { Honoraria } from '@shared/Honoraria';
 import Home from './pages/Home';
 import Events from './pages/Events';
 import EventDetail from './pages/EventDetail';
@@ -185,6 +186,7 @@ export default function App() {
       <Route path="/people/:id" element={<Person />} />
       <Route path="/shop" element={<Shop />} />
       <Route path="/manage/squads" element={<SquadMembers />} />
+      {(me.user.owner || me.user.honorariaCoach) && <Route path="/manage/honoraria" element={<Honoraria />} />}
       <Route path="/manage" element={isStaff ? <Manage /> : <Home />} />
       <Route path="*" element={staffMode ? <Manage /> : <Home />} />
     </Routes>

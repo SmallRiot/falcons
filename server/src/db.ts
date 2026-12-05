@@ -321,6 +321,24 @@ export function setSetting(key: string, value: string) {
 }
 
 /** guest — платит за каждый выход на лёд (users.guest_price), во взносах не участвует */
+db.exec(`
+CREATE TABLE IF NOT EXISTS honoraria_months (
+  month TEXT PRIMARY KEY, coach INTEGER REFERENCES users(id), coach_rate INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS honoraria_goalies (
+  month TEXT NOT NULL REFERENCES honoraria_months(month), user_id INTEGER NOT NULL REFERENCES users(id),
+  PRIMARY KEY(month, user_id)
+);
+CREATE TABLE IF NOT EXISTS honoraria_game_goalies (
+  event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS honoraria_payments (
+  id INTEGER PRIMARY KEY, month TEXT NOT NULL REFERENCES honoraria_months(month), user_id INTEGER NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL CHECK(amount > 0), proof TEXT, request_key TEXT UNIQUE NOT NULL, paid_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS honoraria_payee ON honoraria_payments(month,user_id);
+`);
+
 export type Role = 'admin' | 'coach' | 'service' | 'guest';
 export interface UserRow {
   id: number;

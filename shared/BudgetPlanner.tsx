@@ -4,11 +4,11 @@ import { api, type Period, type Rates } from './api';
 import { fmt } from './format';
 import { Spinner, useAction, useApi } from './ui';
 
-import { dayCost, mergeDays, planTotal, type BudgetPlan, type Day, type DayType } from './budget';
+import { DEFAULT_COACH_RATE, GOALIE_RATE, WIN_BONUS, dayCost, savedDays, sortDays, planTotal, type BudgetPlan, type Day } from './budget';
 export type { BudgetPlan } from './budget';
 type BudgetData = { plan: BudgetPlan | null; prev: BudgetPlan | null; events: Day[]; budget: number };
 
-const EMPTY: BudgetPlan = { ice: 0, flood: 0, coach: 0, goalie: 0, goalies: 2, days: [], extras: [] };
+const EMPTY: BudgetPlan = { ice: 0, flood: 0, coach: DEFAULT_COACH_RATE, goalie: GOALIE_RATE, goalies: 2, days: [], extras: [] };
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -25,9 +25,10 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
     if (!data || p) return;
     // новый месяц — цены из прошлого, дни из расписания
     const base = data.plan ?? (data.prev ? { ...data.prev, days: [], extras: data.prev.extras ?? [] } : EMPTY);
-    setP({ ...EMPTY, ...base, days: data.plan ? base.days : mergeDays(data.events) });
+    setP({ ...EMPTY, ...base, version: 2, goalie: GOALIE_RATE, days: data.plan ? savedDays(data.plan, data.events) : sortDays(data.events) });
   }, [data, p]);
 
+  const [selected, selectDate] = useState<string | null>(null);
   const [y, m] = period.month.split('-').map(Number);
   const cells = useMemo(() => {
     const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
@@ -40,18 +41,14 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
   if (!data || !p) return <Spinner />;
   const set = <K extends keyof BudgetPlan>(k: K, v: BudgetPlan[K]) => setP({ ...p, [k]: v });
   const num = (v: string) => Math.max(0, Number(v.replace(/[^\d.]/g, '')) || 0);
-  const byDate = new Map(p.days.map((d) => [d.date, d.type]));
-  // тап: пусто → тренировка → игра → пусто
-  const cycle = (date: string) => {
-    const cur = byDate.get(date);
-    const rest = p.days.filter((d) => d.date !== date);
-    set('days', cur === 'game' ? rest : [...rest, { date, type: (cur === 'training' ? 'game' : 'training') as DayType }].sort((a, b) => a.date.localeCompare(b.date)));
+  const entries = (date: string) => p.days.filter((d) => d.date === date);
+  const add = (type: Day['type'], division?: number) => {
+    if (selected) set('days', sortDays([...p.days, { date: selected, type, division }]));
   };
-  const trainings = p.days.filter((d) => d.type === 'training').length;
-  const games = p.days.filter((d) => d.type === 'game').length;
+  const label = (day: Day) => day.type === 'training' ? 'Тренировка' : day.division ? `Игра Д${day.division}` : 'Игра без дивизиона';
   const extras = p.extras.reduce((s, x) => s + (Number(x.amount) || 0), 0);
   const total = planTotal(p);
-  const money = (k: 'ice' | 'flood' | 'coach' | 'goalie', label: string) => (
+  const money = (k: 'ice' | 'flood' | 'coach', label: string) => (
     <label className="field">
       <span>{label}</span>
       <input className="input" inputMode="decimal" value={p[k] || ''} placeholder="0" onChange={(e) => set(k, num(e.target.value))} />
@@ -66,24 +63,24 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
       </div>
       <div className="form-row">
         {money('coach', 'Тренер за выход, ₾')}
-        {money('goalie', 'Вратарю за выход, ₾')}
+        <div className="field"><span>Вратарю за выход</span><b>{GOALIE_RATE} ₾ + {WIN_BONUS} ₾ за победу</b></div>
       </div>
       <div className="form-row">
         <label className="field" style={{ maxWidth: 160 }}>
-          <span>Вратарей на выход</span>
-          <input className="input" inputMode="numeric" value={p.goalies} onChange={(e) => set('goalies', Math.min(4, num(e.target.value)))} />
+          <span>Вратарей на тренировку</span>
+          <input className="input" inputMode="numeric" value={p.goalies} onChange={(e) => set('goalies', Math.min(4, Math.floor(num(e.target.value))))} />
         </label>
         <div className="field muted small" style={{ justifyContent: 'flex-end' }}>
           🏒 тренировка = {fmt.gel(dayCost(p, 'training'))}
           <br />
-          🥅 игра = {fmt.gel(dayCost(p, 'game'))} (тренер и вратари)
+          🥅 Д1 = {fmt.gel(dayCost(p, 'game', 1))} · Д2 = {fmt.gel(dayCost(p, 'game', 2))}
         </div>
       </div>
 
       <div className="between">
         <b>Дни · {fmt.month(period.month)}</b>
         <div className="hstack" style={{ gap: 6 }}>
-          <button type="button" className="btn ghost sm" onClick={() => set('days', mergeDays(data.events))} title="Взять тренировки и игры месяца из расписания">
+          <button type="button" className="btn ghost sm" onClick={() => set('days', sortDays(data.events))} title="Взять тренировки и игры месяца из расписания">
             Из расписания
           </button>
           {p.days.length > 0 && (
@@ -93,7 +90,7 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
           )}
         </div>
       </div>
-      <div className="muted small">Тап по дню: 🏒 тренировка → 🥅 игра → пусто. Игры планируй заранее — на них платим тренеру и вратарям.</div>
+      <div className="muted small">Выбери дату, чтобы добавить тренировку или игру. На каждую игру заложен один вратарь с бонусом за победу.</div>
       <div className="dp-grid">
         {WD.map((w) => (
           <div key={w} className="dp-wd">
@@ -102,9 +99,9 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
         ))}
         {cells.map((c, i) =>
           c ? (
-            <button type="button" key={c} className={`dp-day bp-day ${byDate.get(c) ?? ''}`} onClick={() => cycle(c)}>
+            <button type="button" key={c} className={`dp-day bp-day ${entries(c)[0]?.type ?? ''}`} aria-label={c} aria-pressed={selected === c} style={selected === c ? { outline: '2px solid var(--falcon)' } : undefined} onClick={() => selectDate(c)}>
               <span>{Number(c.slice(8))}</span>
-              <em>{byDate.get(c) === 'training' ? '🏒' : byDate.get(c) === 'game' ? '🥅' : ''}</em>
+              <em>{entries(c).length > 1 ? entries(c).length : entries(c)[0]?.type === 'training' ? '🏒' : entries(c).length ? '🥅' : ''}</em>
             </button>
           ) : (
             <span key={`e${i}`} />
@@ -112,6 +109,21 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
         )}
       </div>
 
+      {selected && (
+        <div className="card tight vstack">
+          <b>{fmt.dayLong(selected + 'T12:00:00Z')}</b>
+          {p.days.map((d, index) => d.date === selected && (
+            <div key={index} className="between">
+              <span>{label(d)} · {fmt.gel(dayCost(p, d.type, d.division))}</span>
+              <button type="button" className="icon-btn" aria-label={`Убрать: ${label(d)}`} onClick={() => set('days', p.days.filter((_, i) => i !== index))}><Trash2 size={16} /></button>
+            </div>
+          ))}
+          <div className="hstack" style={{flexWrap:'wrap'}}>
+            <button type="button" className="btn ghost sm" onClick={() => add('training')}>+ Тренировка</button>
+            {[1, 2].map(div => <button type="button" key={div} className="btn ghost sm" onClick={() => add('game', div)}>+ Игра Д{div}</button>)}
+          </div>
+        </div>
+      )}
       <b>Прочие расходы</b>
       {p.extras.map((x, i) => (
         <div key={i} className="hstack">
@@ -139,14 +151,12 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
       </button>
 
       <div className="card tight">
-        <div className="kv">
-          <span>🏒 Тренировки · {trainings} × {fmt.gel(dayCost(p, 'training'))}</span>
-          <b className="num">{fmt.gel(trainings * dayCost(p, 'training'))}</b>
-        </div>
-        <div className="kv">
-          <span>🥅 Игры · {games} × {fmt.gel(dayCost(p, 'game'))}</span>
-          <b className="num">{fmt.gel(games * dayCost(p, 'game'))}</b>
-        </div>
+        {[...new Set(p.days.map(day => day.type === 'training' ? 'training' : day.division ?? 0))].map(group => {
+          const rows = p.days.filter(d => group === 'training' ? d.type === 'training' : d.type === 'game' && (d.division ?? 0) === group);
+          if (!rows.length) return null;
+          const price = dayCost(p, rows[0].type, rows[0].division);
+          return <div key={group} className="kv"><span>{label(rows[0])} · {rows.length} × {fmt.gel(price)}</span><b>{fmt.gel(rows.length * price)}</b></div>;
+        })}
         {extras > 0 && (
           <div className="kv">
             <span>Прочее</span>
@@ -166,12 +176,12 @@ export function BudgetPlanner({ period, onSaved }: { period: Period; onSaved: ()
             По дням
           </summary>
           <div className="card tight" style={{ marginTop: 6 }}>
-            {p.days.map((d) => (
-              <div key={d.date} className="kv">
+            {p.days.map((d, i) => (
+              <div key={i} className="kv">
                 <span>
-                  {d.type === 'training' ? '🏒' : '🥅'} {fmt.day(`${d.date}T12:00:00Z`)}
+                  {label(d)} · {fmt.day(`${d.date}T12:00:00Z`)}
                 </span>
-                <span className="num">{fmt.gel(dayCost(p, d.type))}</span>
+                <span className="num">{fmt.gel(dayCost(p, d.type, d.division))}</span>
               </div>
             ))}
           </div>

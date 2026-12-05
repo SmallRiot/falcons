@@ -53,16 +53,16 @@ function useMatrix(type: 'game' | 'training', offset: number) {
     return m ? (m.attended ?? (m.status === 'in' ? 1 : 0)) === 1 : false;
   };
   const toggle = async (e: Ev, uid: number) => {
-    const now = present(e, uid);
+    const confirmed = marks.get(`${e.id}:${uid}`)?.attended === 1;
     // оптимистично обновляем
     q.setData((d) => {
       if (!d) return d;
       const rest = d.marks.filter((m) => !(m.event_id === e.id && m.user_id === uid));
       const prev = d.marks.find((m) => m.event_id === e.id && m.user_id === uid);
-      return { ...d, marks: [...rest, { event_id: e.id, user_id: uid, status: prev?.status ?? (now ? 'out' : 'in'), attended: now ? 0 : 1 }] };
+      return { ...d, marks: [...rest, { event_id: e.id, user_id: uid, status: prev?.status ?? 'out', attended: confirmed ? 0 : 1 }] };
     });
     try {
-      await api.put('/api/console/attendance', { event_id: e.id, user_id: uid, present: !now });
+      await api.put('/api/console/attendance', { event_id: e.id, user_id: uid, present: !confirmed });
     } catch (err) {
       toastErr(err);
       void q.reload();
@@ -92,7 +92,7 @@ function Legend() {
       <span><i className="dotc on mark" /> отметил тренер</span>
       <span><i className="dotc plan" /> записан</span>
       <span><i className="dotc no" /> не был / не идёт</span>
-      <span>Клик по прошедшему событию — поменять отметку</span>
+      <span>Первый клик подтверждает выход, повторный отмечает отсутствие</span>
     </div>
   );
 }

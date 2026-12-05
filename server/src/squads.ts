@@ -63,6 +63,10 @@ export function eventAudience(eventId: number) {
   ).map((r) => r.id);
 }
 
+/** Одно событие может относиться к нескольким составам одного дивизиона. */
+export const EVENT_DIVISION_SQL = `(SELECT CASE WHEN COUNT(DISTINCT sq.division) = 1 AND COUNT(*) = COUNT(sq.division)
+  THEN MIN(sq.division) END FROM event_squads es JOIN squads sq ON sq.id = es.squad_id WHERE es.event_id = e.id)`;
+
 export function squadsMap() {
   return new Map(allSquads().map((s) => [s.id, s]));
 }

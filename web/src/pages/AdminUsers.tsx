@@ -1,3 +1,4 @@
+import { compareRoster, rosterName } from '@shared/roster';
 import { t } from '@shared/i18n';
 import { useEffect, useState } from 'react';
 import { PlayerEdit } from '@shared/PlayerEdit';
@@ -36,7 +37,7 @@ export default function AdminUsers() {
   const pending = all.filter((u) => u.status === 'pending').length;
   const list = all
     .filter((u) => u.status === tab)
-    .filter((u) => !q || `${u.name} ${u.username ?? ''} ${u.number ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+    .filter((u) => !q || `${rosterName(u)} ${u.name} ${u.username ?? ''} ${u.number ?? ''}`.toLowerCase().includes(q.toLowerCase())).sort(compareRoster);
 
   const squadsById = new Map((me.squads ?? []).map((s) => [s.id, s]));
   const patch = (u: AdminUser, body: Partial<Pick<AdminUser, 'status' | 'roles' | 'signup_blocked' | 'squads' | 'guest_price'>>, ok: string) =>
@@ -74,7 +75,7 @@ export default function AdminUsers() {
             <button key={u.id} className="row" onClick={() => setOpen(u)}>
               <Avatar user={u} />
               <div className="grow">
-                <div className="title"><Nick user={u} text={u.name} /></div>
+                <div className="title"><Nick user={u} text={rosterName(u)} /></div>
                 <div className="meta">
                   {u.username ? `@${u.username}` : `id ${u.id}`}
                   {u.position ? ` · ${POS_SHORT[u.position]}` : ''}

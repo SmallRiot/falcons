@@ -283,7 +283,7 @@ export default function AdminFinance() {
       {d && (
         <Sheet open={budgetOpen} onClose={() => setBudgetOpen(false)} title={t('Бюджет · {0}', fmt.month(d.period.month))}>
           {budgetOpen && (
-            <BudgetPlanner
+            <BudgetPlanner key={d.period.id}
               period={d.period}
               onSaved={async () => {
                 await reloadAll();

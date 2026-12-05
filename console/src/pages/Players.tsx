@@ -1,3 +1,4 @@
+import { compareRoster, rosterName } from '@shared/roster';
 import { useState } from 'react';
 import { api, type PublicUser, type Role } from '@shared/api';
 import { birthday, fmt, POS_SHORT, ROLE_LABEL } from '@shared/format';
@@ -47,7 +48,7 @@ export default function ConsolePlayers() {
   const rows = data
     .filter((u) => u.status === status)
     .filter((u) => !squad || u.squads.includes(squad))
-    .filter((u) => !q || `${u.name} ${u.username ?? ''} ${u.number ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+    .filter((u) => !q || `${rosterName(u)} ${u.name} ${u.username ?? ''} ${u.number ?? ''}`.toLowerCase().includes(q.toLowerCase())).sort(compareRoster);
   const count = (s: Row['status']) => data.filter((u) => u.status === s).length;
 
   return (
@@ -99,7 +100,7 @@ export default function ConsolePlayers() {
                   <div className="player">
                     <span className="no">{u.number ?? ''}</span>
                     <Avatar user={u} size="sm" />
-                    {u.name}
+                    {rosterName(u)}
                     {u.username && <span className="muted" style={{ fontWeight: 400 }}>@{u.username}</span>}
                     {admin && (
                       <button className="icon-btn xs" title="Изменить профиль и фото" onClick={() => setEditId(u.id)}>

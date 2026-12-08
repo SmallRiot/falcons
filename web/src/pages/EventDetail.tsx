@@ -68,7 +68,7 @@ export default function EventDetail() {
           <div className="hstack small">
             <Clock size={16} color="var(--falcon)" />
             <span>{fmt.dayLong(ev.starts_at)}</span>, {fmt.time(ev.starts_at)}
-            <span className="muted">· {ev.duration_min} {t('мин')}</span>
+            {ev.duration_min != null && <span className="muted">· {ev.duration_min} {t('мин')}</span>}
           </div>
           {ev.location && (
             <div className="hstack small">

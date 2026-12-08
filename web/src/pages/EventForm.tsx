@@ -22,7 +22,7 @@ export default function EventForm() {
   const { busy, run } = useAction();
   const { me } = useMe();
   const [f, setF] = useState(() => {
-    let last: { location?: string; capacity?: string; time?: string; duration?: string } = {};
+    let last: { location?: string; capacity?: string; time?: string } = {};
     try {
       last = JSON.parse(localStorage.getItem(LAST_KEY) ?? '{}');
     } catch {
@@ -34,7 +34,7 @@ export default function EventForm() {
       when: toLocalInput(nextWeekdayAt(21, 30)),
       days: [] as string[],
       time: last.time ?? '21:30',
-      duration_min: last.duration ?? '90',
+      duration_min: '',
       location: last.location || DEFAULT_LOCATION,
       capacity: last.capacity ?? '',
       notes: '',
@@ -54,7 +54,7 @@ export default function EventForm() {
       when: toLocalInput(e.starts_at),
       days: [],
       time: toLocalInput(e.starts_at).slice(11, 16),
-      duration_min: String(e.duration_min),
+      duration_min: String(e.duration_min ?? ''),
       location: e.location ?? '',
       capacity: e.capacity ? String(e.capacity) : '',
       notes: e.notes ?? '',
@@ -78,7 +78,7 @@ export default function EventForm() {
         title: f.title,
         starts_at: editing ? fromLocalInput(f.when) : undefined,
         starts_at_list: editing ? undefined : f.days.map((d) => fromLocalInput(`${d}T${f.time}`)),
-        duration_min: Number(f.duration_min),
+        duration_min: f.duration_min ? Number(f.duration_min) : null,
         location: f.location,
         capacity: f.capacity ? Number(f.capacity) : null,
         notes: f.notes,
@@ -88,7 +88,7 @@ export default function EventForm() {
         score_them: f.score_them === '' ? null : Number(f.score_them),
       };
       try {
-        localStorage.setItem(LAST_KEY, JSON.stringify({ location: f.location, capacity: f.capacity, time: f.time, duration: f.duration_min }));
+        localStorage.setItem(LAST_KEY, JSON.stringify({ location: f.location, capacity: f.capacity, time: f.time }));
       } catch {
         /* ок */
       }
@@ -100,7 +100,7 @@ export default function EventForm() {
         if (r.count > 1) {
           toast(
             t('Создано {0} {1}', r.count, plural(r.count, t('событие'), t('события'), t('событий'))) +
-              (f.notify ? t(' · в чат сейчас {0}, остальные бот запостит за неделю до', r.announced) : ''),
+              (f.notify ? t(' · сразу в чат: {0}', r.announced) : ''),
           );
           nav('/events', { replace: true });
         } else nav(`/events/${r.id}`, { replace: true });
@@ -163,7 +163,7 @@ export default function EventForm() {
         <div className="form-row">
           <label className="field">
             <span>{t('Длительность, мин')}</span>
-            <input className="input" inputMode="numeric" value={f.duration_min} onChange={(e) => set('duration_min', e.target.value)} />
+            <input className="input" type="number" min={1} inputMode="numeric" placeholder={t('Необязательно')} value={f.duration_min} onChange={(e) => set('duration_min', e.target.value)} />
           </label>
           <label className="field">
             <span>{t('Лимит мест')}</span>
@@ -189,7 +189,7 @@ export default function EventForm() {
         {!editing && (
           <label className="check">
             <input type="checkbox" checked={f.notify} onChange={(e) => set('notify', e.target.checked)} />
-            {t('Сообщить в командный чат')}{f.days.length > 1 ? t(' (каждое — за неделю до)') : ''}
+            {f.type === 'training' ? t('Анонс в чат · тренировки на следующую неделю выходят в воскресенье с 19:00 по Тбилиси') : t('Анонс в чат · за 7 дней до игры')}
           </label>
         )}
       </div>

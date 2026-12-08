@@ -6,7 +6,7 @@ export interface EventRow {
   type: 'training' | 'game';
   title: string | null;
   starts_at: string;
-  duration_min: number;
+  duration_min: number | null;
   location: string | null;
   capacity: number | null;
   notes: string | null;

@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS events (
   type         TEXT NOT NULL,                    -- training | game
   title        TEXT,
   starts_at    TEXT NOT NULL,                    -- ISO UTC
-  duration_min INTEGER NOT NULL DEFAULT 90,
+  duration_min INTEGER,
   location     TEXT,
   capacity     INTEGER,
   notes        TEXT,
@@ -164,10 +164,28 @@ function addColumn(table: string, column: string, def: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
 }
+// Раньше у каждого события было задано число минут. Сохраняем эти значения,
+// меняя только колонку, чтобы ссылки на события и записи игроков остались в силе.
+const durationColumn = db.prepare("SELECT [notnull] AS required FROM pragma_table_info('events') WHERE name = 'duration_min'").get();
+if (durationColumn?.required) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(`
+      ALTER TABLE events ADD COLUMN optional_duration_min INTEGER;
+      UPDATE events SET optional_duration_min = duration_min;
+      ALTER TABLE events DROP COLUMN duration_min;
+      ALTER TABLE events RENAME COLUMN optional_duration_min TO duration_min;
+      COMMIT;
+    `);
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 addColumn('users', 'language', "TEXT CHECK(language IN ('ru','en'))");
 addColumn('users', 'birth_date', 'TEXT');
 addColumn('users', 'cover_url', 'TEXT'); // обложка профиля (ачивка)
-// событие из серии ждёт, когда до него останется неделя, чтобы бот запостил его в чат
+// бот опубликует событие, когда подойдёт время анонса
 addColumn('events', 'announce_pending', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('periods', 'tg_message_id', 'INTEGER');
 addColumn('periods', 'locked_full', 'REAL');

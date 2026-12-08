@@ -281,8 +281,8 @@ function eventBlocks(e: EventRow): Block[] {
     : `${going}`;
   const rows: [string, string][] = [
     ['🗓 Когда', `${fmtDay(e.starts_at)}, ${fmtTime(e.starts_at)}`],
-    ['⏱ Длительность', `${e.duration_min} мин`],
   ];
+  if (e.duration_min != null) rows.push(['⏱ Длительность', `${e.duration_min} мин`]);
   rows.push(['👥 Идут', e.cancelled ? '—' : spots]);
   const blocks: Block[] = [h(title, 2), kv(rows)];
   if (e.notes) blocks.push(p(`📝 ${e.notes}`));
@@ -295,7 +295,7 @@ function eventBlocks(e: EventRow): Block[] {
     const skaters = roster.filter(p => p.position !== 'G').map(shortName);
     const goalies = roster.filter(p => p.position === 'G').map(shortName);
     if (skaters.length) blocks.push(quote(`✅ Идут: ${skaters.join(', ')}`));
-    if (goalies.length) blocks.push(quote(`🧤 Вратари: ${goalies.join(', ')}`));
+    if (goalies.length) blocks.push(quote(`🥅 Вратари: ${goalies.join(', ')}`));
   }
   blocks.push(p(e.cancelled ? '❌ Отменено' : pick(['Жми кнопку — и ты на льду 👇', 'Отметься, чтобы тренер видел состав 👇', 'Кто с нами? 👇'])));
   return blocks;
@@ -314,7 +314,9 @@ function eventButtons(e: EventRow): Button[][] {
 
 export async function notifyEventCreated(e: EventRow) {
   const msg = await sendRich(teamFor(e), eventBlocks(e), eventButtons(e));
-  if (msg?.message_id) db.prepare('UPDATE events SET tg_message_id = ? WHERE id = ?').run(msg.message_id, e.id);
+  if (!msg?.message_id && config.botToken) return false;
+  db.prepare('UPDATE events SET tg_message_id = ?, announce_pending = 0 WHERE id = ?').run(msg?.message_id ?? null, e.id);
+  return true;
 }
 
 /**
@@ -329,7 +331,7 @@ export async function remindEventInChat(e: EventRow) {
   const msg = await sendRich(teamFor(e), [intro, ...eventBlocks(e)], eventButtons(e));
   if (!msg?.message_id) return false;
   const old = e.tg_message_id;
-  db.prepare('UPDATE events SET tg_message_id = ? WHERE id = ?').run(msg.message_id, e.id);
+  db.prepare('UPDATE events SET tg_message_id = ?, announce_pending = 0 WHERE id = ?').run(msg.message_id, e.id);
   if (old && teamTarget())
     void api('editMessageReplyMarkup', { chat_id: teamTarget(), message_id: old, reply_markup: { inline_keyboard: [] } });
   return true;
@@ -392,7 +394,7 @@ export function lineupCaption(e: EventRow, item: { team: string; line: number })
   const team = TEAM_GEN[item.team] ?? '';
   const where =
     item.line === 0
-      ? `в воротах${team ? ` у ${team}` : ''} 🧤`
+      ? `в воротах${team ? ` у ${team}` : ''} 🥅`
       : `${item.line === 2 ? 'во' : 'в'} ${ORD[item.line] ?? `${item.line}-й`} пятёрке${team ? ` ${team}` : ''}`;
   const wish =
     e.type === 'game'

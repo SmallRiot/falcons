@@ -6,7 +6,7 @@
  *  - не отметился на завтрашнюю тренировку/игру — один раз.
  * Не пишем ночью: только с 10:00 до 22:00 по Тбилиси.
  */
-import { ANNOUNCE_DAYS, config } from './config.ts';
+import { config } from './config.ts';
 
 /** В тестовом режиме не заваливаем тестировщика: не больше N напоминаний за прогон. */
 const TEST_CAP = 5;
@@ -111,7 +111,6 @@ export async function runReminders(force = false) {
   }
 
   // 4. не отметился «иду / не иду»: в личку за 4 дня, за 2 дня и за 6 часов до начала
-  // (в группу событие постится за неделю — см. runAnnouncements)
   const STAGES = [96, 48, 6];
   const soon = db
     .prepare(`SELECT id, type, starts_at FROM events WHERE cancelled = 0 AND starts_at > ? AND starts_at < ?`)
@@ -187,20 +186,42 @@ export async function runBirthdays() {
   console.log(`[birthdays] поздравили: ${fresh.map((p) => p.first_name).join(', ')}`);
 }
 
-/** События из серии: когда до них остаётся неделя — пост в чат с кнопками «Иду / Не иду». */
+/** Игра выходит за семь дней, тренировки одной недели — с предыдущего воскресенья, 19:00 по Тбилиси. */
+function announcementTime(e: EventRow) {
+  const start = Date.parse(e.starts_at);
+  if (e.type === 'game') return start - 7 * 864e5;
+  const tbilisiOffsetHours = 4;
+  const sunday = new Date(start + tbilisiOffsetHours * 3600e3);
+  const daysSinceSunday = sunday.getUTCDay() || 7;
+  sunday.setUTCDate(sunday.getUTCDate() - daysSinceSunday);
+  return sunday.setUTCHours(19 - tbilisiOffsetHours, 0, 0, 0);
+}
+
+const announcing = new Set<number>();
+
+/** Проверяем актуальные дату, статус и пост перед отправкой, в том числе после переноса события. */
+export function announceIfDue(id: number): Promise<boolean> | null {
+  if (announcing.has(id)) return null;
+  const e = db.prepare(
+    'SELECT * FROM events WHERE id=? AND announce_pending=1 AND cancelled=0 AND tg_message_id IS NULL',
+  ).get(id) as EventRow | undefined;
+  const now = Date.now();
+  if (!e || Date.parse(e.starts_at) <= now || announcementTime(e) > now) return null;
+  announcing.add(id);
+  return notifyEventCreated(e).finally(() => announcing.delete(id));
+}
+
 export async function runAnnouncements() {
   if (quietHours()) return;
-  const due = db
-    .prepare(
-      `SELECT * FROM events WHERE announce_pending = 1 AND cancelled = 0
-       AND starts_at > ? AND starts_at <= ? ORDER BY starts_at`,
-    )
-    .all(new Date().toISOString(), new Date(Date.now() + ANNOUNCE_DAYS * 864e5).toISOString()) as unknown as EventRow[];
-  for (const e of due) {
-    db.prepare('UPDATE events SET announce_pending = 0 WHERE id = ?').run(e.id);
-    await notifyEventCreated(e);
+  const candidates = db.prepare(
+    `SELECT id FROM events WHERE announce_pending=1 AND cancelled=0 AND tg_message_id IS NULL
+     AND starts_at > ? ORDER BY starts_at, id`,
+  ).all(nowIso());
+  let sent = 0;
+  for (const { id } of candidates) {
+    if (await announceIfDue(Number(id))) sent++;
   }
-  if (due.length) console.log(`[announce] запостили событий: ${due.length}`);
+  if (sent) console.log(`[announce] запостили событий: ${sent}`);
 }
 
 export function startReminders() {

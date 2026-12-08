@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { requireActive, requireRole } from '../auth.ts';
-import { ANNOUNCE_DAYS, DEFAULT_LOCATION } from '../config.ts';
-import { markSent } from '../reminders.ts';
+import { DEFAULT_LOCATION } from '../config.ts';
+import { announceIfDue, markSent } from '../reminders.ts';
 import { db, hasRole, nowIso, publicUser, type UserRow } from '../db.ts';
-import { notifyAddedByStaff, notifyGameMessage, notifyCoachNote, notifyEventCreated, notifyGuestFee, remindEventInChat, notifyLineupPersonal, notifyLineupPublished, refreshEventPost, renderFor } from '../telegram.ts';
+import { notifyAddedByStaff, notifyGameMessage, notifyCoachNote, notifyGuestFee, remindEventInChat, notifyLineupPersonal, notifyLineupPublished, refreshEventPost, renderFor } from '../telegram.ts';
 import { myFee, setSignup, syncGuestFee, type EventRow } from '../signup.ts';
 import { canSeeEvent, canSeeRoster, eventSquadIds, setEventSquads, squadsMap, VISIBLE_SQL } from '../squads.ts';
 
@@ -119,8 +119,6 @@ export default async function eventRoutes(app: FastifyInstance) {
 
   /**
    * Создание: одно событие (starts_at) или серия (starts_at_list — выбранные в календаре дни).
-   * В чат сразу уходят только события ближайших ANNOUNCE_DAYS дней, остальные бот запостит сам,
-   * когда до них останется неделя, — чтобы серия на месяц вперёд не завалила чат.
    */
   app.post<{ Body: EventBody & { starts_at_list?: string[] } }>(
     '/api/events',
@@ -132,8 +130,8 @@ export default async function eventRoutes(app: FastifyInstance) {
       if (list.length > 60) return reply.code(400).send({ error: 'Не больше 60 событий за раз' });
       const type = b.type === 'game' ? 'game' : 'training';
       const ins = db.prepare(
-        `INSERT INTO events(type, title, starts_at, duration_min, location, capacity, notes, created_by)
-         VALUES(?,?,?,?,?,?,?,?)`,
+        `INSERT INTO events(type, title, starts_at, duration_min, location, capacity, notes, created_by, announce_pending)
+         VALUES(?,?,?,?,?,?,?,?,?)`,
       );
       const created: EventRow[] = [];
       for (const when of [...new Set(list)].sort()) {
@@ -141,11 +139,12 @@ export default async function eventRoutes(app: FastifyInstance) {
           type,
           b.title?.trim() || null,
           new Date(when).toISOString(),
-          Number(b.duration_min) || 90,
+          Number(b.duration_min) || null,
           b.location?.trim() || DEFAULT_LOCATION,
           b.capacity ? Number(b.capacity) : null,
           b.notes?.trim() || null,
           req.user.id,
+          b.notify !== false && Date.parse(when) > Date.now() ? 1 : 0,
         );
         const e = db.prepare('SELECT * FROM events WHERE id = ?').get(r.lastInsertRowid) as unknown as EventRow;
         // тренировки общие для всего клуба, составы указываются только у игр
@@ -154,11 +153,11 @@ export default async function eventRoutes(app: FastifyInstance) {
       }
       let announced = 0;
       for (const e of created) {
-        if (b.notify === false) continue;
-        if (Date.parse(e.starts_at) - Date.now() <= ANNOUNCE_DAYS * 864e5) {
-          void notifyEventCreated(e);
+        const post = announceIfDue(e.id);
+        if (post) {
           announced++;
-        } else db.prepare('UPDATE events SET announce_pending = 1 WHERE id = ?').run(e.id);
+          void post.catch((err) => req.log.warn(err, 'Ошибка публикации события'));
+        }
       }
       return { ...created[0], ids: created.map((e) => e.id), count: created.length, announced };
     },
@@ -179,7 +178,7 @@ export default async function eventRoutes(app: FastifyInstance) {
         b.type === 'game' ? 'game' : 'training',
         b.title || null,
         new Date(b.starts_at).toISOString(),
-        Number(b.duration_min) || 90,
+        Number(b.duration_min) || null,
         b.location || null,
         b.capacity ? Number(b.capacity) : null,
         b.notes || null,

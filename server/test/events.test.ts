@@ -16,6 +16,29 @@ const game = (squad: number) => {
   return id;
 };
 
+test('длительность необязательна при создании серии, в карточке и в сообщении', async () => {
+  const dates = [1, 2].map((days) => new Date(Date.now() + days * 864e5).toISOString());
+  clearOutbox();
+  const r = await call(1, 'POST', '/api/events', { type: 'game', starts_at_list: dates });
+  assert.equal(r.code, 200);
+  assert.equal(r.json.count, 2);
+  for (const id of r.json.ids) assert.equal((await call(10, 'GET', `/api/events/${id}`)).json.duration_min, null);
+  assert.equal(outbox().filter((m) => m.includes('Игра')).length, 2);
+  assert.doesNotMatch(outbox().join('\n'), /Длительность/);
+});
+
+test('заданная длительность видна в сообщении, сохраняется при правке других полей и очищается явно', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-08T12:00:00+04:00') });
+  clearOutbox();
+  const r = await call(1, 'POST', '/api/events', { starts_at: '2026-12-09T20:00:00+04:00', duration_min: 75 });
+  assert.match(outbox().join('\n'), /75 мин/);
+  const url = `/api/events/${r.json.id}`;
+  assert.equal((await call(1, 'PATCH', url, { title: 'Тренировка' })).code, 200);
+  assert.equal((await call(10, 'GET', url)).json.duration_min, 75);
+  assert.equal((await call(1, 'PATCH', url, { duration_min: null })).code, 200);
+  assert.equal((await call(10, 'GET', url)).json.duration_min, null);
+});
+
 /* ---------- запись игрока на событие ---------- */
 
 test('запись: «иду» / «не иду» / резерв сверх лимита мест', async () => {
@@ -65,6 +88,19 @@ test('гость по Telegram: запись создаёт оплату за в
 /* ---------- слово тренера к пятёркам ---------- */
 
 const line = (u: number, slot: string, lineNo = 1) => ({ user_id: u, team: '', line: lineNo, slot });
+
+test('вратари обозначены воротами в посте тренировки и личном сообщении о пятёрке', async () => {
+  const e = event();
+  user({ id: 37, first_name: 'Лев', position: 'G' });
+  signup(e, 37);
+  const { notifyEventCreated } = await import('../src/telegram.ts');
+  const { getEvent } = await import('../src/signup.ts');
+  clearOutbox();
+  await notifyEventCreated(getEvent(e)!);
+  assert.ok(outbox().some((m) => m.includes('🥅 Вратари: Лев')));
+  await call(2, 'PUT', `/api/events/${e}/lineup`, { items: [line(37, 'G1', 0)], publish: true });
+  assert.ok(dms(37).some((m) => m.includes('в воротах 🥅')));
+});
 
 test('слово тренера к игре: сохраняется, игроки видят его только после публикации, приходит в личку с пятёркой', async () => {
   const g = game(A);

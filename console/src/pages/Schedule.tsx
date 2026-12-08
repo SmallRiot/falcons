@@ -301,7 +301,7 @@ function defaultStart() {
 function EventDrawer({ value, onClose, onSaved, marked }: { value: EventSummary | 'new' | null; onClose: () => void; onSaved: () => Promise<void>; marked: string[] }) {
   const { me } = useMe();
   const editing = value && value !== 'new' ? value : null;
-  const [f, setF] = useState({ type: 'training' as 'training' | 'game', title: '', when: '', days: [] as string[], time: '21:30', location: DEFAULT_LOCATION, duration_min: '90', capacity: '', notes: '', squad_ids: [] as number[], score_us: '', score_them: '', notify: true });
+  const [f, setF] = useState({ type: 'training' as 'training' | 'game', title: '', when: '', days: [] as string[], time: '21:30', location: DEFAULT_LOCATION, duration_min: '', capacity: '', notes: '', squad_ids: [] as number[], score_us: '', score_them: '', notify: true });
   const { busy, run } = useAction();
   useEffect(() => {
     if (!value) return;
@@ -313,7 +313,7 @@ function EventDrawer({ value, onClose, onSaved, marked }: { value: EventSummary 
       days: [],
       time: e ? toLocalInput(e.starts_at).slice(11, 16) : '21:30',
       location: e ? e.location ?? '' : DEFAULT_LOCATION,
-      duration_min: String(e?.duration_min ?? 90),
+      duration_min: String(e?.duration_min ?? ''),
       capacity: e?.capacity ? String(e.capacity) : '',
       notes: e?.notes ?? '',
       squad_ids: e?.squads.map((s) => s.id) ?? [],
@@ -332,7 +332,7 @@ function EventDrawer({ value, onClose, onSaved, marked }: { value: EventSummary 
         starts_at: editing ? fromLocalInput(f.when) : undefined,
         starts_at_list: editing ? undefined : f.days.map((d) => fromLocalInput(`${d}T${f.time}`)),
         location: f.location,
-        duration_min: Number(f.duration_min),
+        duration_min: f.duration_min ? Number(f.duration_min) : null,
         capacity: f.capacity ? Number(f.capacity) : null,
         notes: f.notes,
         squad_ids: f.type === 'game' ? f.squad_ids : [],
@@ -345,7 +345,7 @@ function EventDrawer({ value, onClose, onSaved, marked }: { value: EventSummary 
         const r = await api.post<{ count: number; announced: number }>('/api/events', body);
         toast(
           `Создано ${r.count} ${plural(r.count, 'событие', 'события', 'событий')}` +
-            (f.notify ? (r.announced === r.count ? ', бот написал в чат' : ` · в чат сейчас ${r.announced}, остальные — за неделю до`) : ''),
+            (f.notify ? ` · сразу в чат: ${r.announced}` : ''),
         );
       }
       await onSaved();
@@ -370,7 +370,7 @@ function EventDrawer({ value, onClose, onSaved, marked }: { value: EventSummary 
           </label>
           <label className="field" style={{ maxWidth: 140 }}>
             <span>Минут</span>
-            <input className="input" inputMode="numeric" value={f.duration_min} onChange={(e) => set('duration_min', e.target.value)} />
+            <input className="input" type="number" min={1} inputMode="numeric" placeholder="Необязательно" value={f.duration_min} onChange={(e) => set('duration_min', e.target.value)} />
           </label>
         </div>
       ) : (
@@ -386,7 +386,7 @@ function EventDrawer({ value, onClose, onSaved, marked }: { value: EventSummary 
             </label>
             <label className="field" style={{ maxWidth: 140 }}>
               <span>Минут</span>
-              <input className="input" inputMode="numeric" value={f.duration_min} onChange={(e) => set('duration_min', e.target.value)} />
+              <input className="input" type="number" min={1} inputMode="numeric" placeholder="Необязательно" value={f.duration_min} onChange={(e) => set('duration_min', e.target.value)} />
             </label>
           </div>
         </>
@@ -422,7 +422,7 @@ function EventDrawer({ value, onClose, onSaved, marked }: { value: EventSummary 
       {!editing && (
         <label className="check">
           <input type="checkbox" checked={f.notify} onChange={(e) => set('notify', e.target.checked)} />
-          Пост в командный чат с кнопками «Иду / Не иду»{f.days.length > 1 ? ' — каждое событие за неделю до' : ''}
+          {f.type === 'training' ? 'Анонс в чат · тренировки на следующую неделю выходят в воскресенье с 19:00 по Тбилиси' : 'Анонс в чат · за 7 дней до игры'}
         </label>
       )}
       <button className="btn block" disabled={busy || (editing ? !f.when : !f.days.length || !f.time)} onClick={save}>

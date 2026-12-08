@@ -51,7 +51,7 @@ export function event(e: { type?: 'training' | 'game'; inHours?: number; capacit
   const starts = new Date(Date.now() + (e.inHours ?? 48) * 3600e3).toISOString();
   const r = db
     .prepare('INSERT INTO events(type, title, starts_at, duration_min, capacity) VALUES(?,?,?,?,?)')
-    .run(e.type ?? 'training', e.title ?? null, starts, e.duration ?? 90, e.capacity ?? null);
+    .run(e.type ?? 'training', e.title ?? null, starts, e.duration ?? null, e.capacity ?? null);
   return Number(r.lastInsertRowid);
 }
 

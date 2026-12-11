@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { requireRole } from '../auth.ts';
 import { db, publicUser, type UserRow } from '../db.ts';
+import { PRESENT_SQL } from '../signup.ts';
 import { arcadePlayers, withStore } from '../prizes.ts';
 
 /**
@@ -28,9 +29,6 @@ export default async function peopleRoutes(app: FastifyInstance) {
       )
       .all(id, new Date().toISOString()) as { item: string; title: string; expires_at: string | null }[];
 
-  /** Был на событии: отметка тренера, а если её нет — записался «иду». */
-  const ATTENDED = `COALESCE(s.attended, s.status = 'in') = 1`;
-
   app.get('/api/people', staff, () => {
     const now = new Date().toISOString();
     const since30 = new Date(Date.now() - 30 * DAY).toISOString();
@@ -46,7 +44,7 @@ export default async function peopleRoutes(app: FastifyInstance) {
                     SUM(CASE WHEN e.type = 'game' AND e.starts_at >= ? THEN 1 ELSE 0 END) g30,
                     COUNT(*) total, MAX(e.starts_at) last
              FROM signups s JOIN events e ON e.id = s.event_id
-             WHERE e.cancelled = 0 AND e.starts_at < ? AND ${ATTENDED} GROUP BY s.user_id`,
+             WHERE e.cancelled = 0 AND e.starts_at < ? AND ${PRESENT_SQL} GROUP BY s.user_id`,
           )
           .all(since30, since30, now) as { user_id: number; t30: number; g30: number; total: number; last: string }[]
       ).map((r) => [r.user_id, r]),
@@ -82,7 +80,7 @@ export default async function peopleRoutes(app: FastifyInstance) {
       const r = db
         .prepare(
           `SELECT SUM(CASE WHEN e.type = 'training' THEN 1 ELSE 0 END) t, SUM(CASE WHEN e.type = 'game' THEN 1 ELSE 0 END) g
-           FROM signups s JOIN events e ON e.id = s.event_id WHERE s.user_id = ? AND e.cancelled = 0 AND e.starts_at BETWEEN ? AND ? AND ${ATTENDED}`,
+           FROM signups s JOIN events e ON e.id = s.event_id WHERE s.user_id = ? AND e.cancelled = 0 AND e.starts_at BETWEEN ? AND ? AND ${PRESENT_SQL}`,
         )
         .get(u.id, since, now) as { t: number | null; g: number | null };
       const all = (db.prepare(`SELECT COUNT(*) c FROM events WHERE cancelled = 0 AND type = 'training' AND starts_at BETWEEN ? AND ?`).get(since, now) as { c: number }).c;

@@ -5,7 +5,7 @@ import { debtsOf } from '../finance.ts';
 import { allSquads, squadIdsOf } from '../squads.ts';
 import { config } from '../config.ts';
 import { notifyBirthdays, notifyGuestFee } from '../telegram.ts';
-import { getEvent, isGuestRole, myFee, syncGuestFee } from '../signup.ts';
+import { getEvent, PRESENT_SQL, isGuestRole, myFee, syncGuestFee } from '../signup.ts';
 import { markSent } from '../reminders.ts';
 
 /** Данные для десктопной консоли: таблицы посещаемости игр и тренировок. */
@@ -110,7 +110,7 @@ export default async function consoleRoutes(app: FastifyInstance) {
           .prepare(
             `SELECT s.user_id, SUM(CASE WHEN e.type='training' THEN 1 ELSE 0 END) t, SUM(CASE WHEN e.type='game' THEN 1 ELSE 0 END) g
              FROM signups s JOIN events e ON e.id = s.event_id
-             WHERE COALESCE(s.attended, s.status = 'in') = 1 AND e.cancelled = 0 AND e.starts_at >= ? AND e.starts_at < ?
+             WHERE ${PRESENT_SQL} AND e.cancelled = 0 AND e.starts_at >= ? AND e.starts_at < ?
              GROUP BY s.user_id`,
           )
           .all(since, now) as { user_id: number; t: number; g: number }[]

@@ -27,7 +27,7 @@ before(() => {
     }
     for (const uid of [2, 30, 31]) {
       signup(id, uid);
-      if (i < 4) db.prepare('UPDATE signups SET attended=1 WHERE event_id=? AND user_id=?').run(id, uid);
+      if (i === 4) db.prepare('UPDATE signups SET attended=0 WHERE event_id=? AND user_id=?').run(id, uid);
     }
   }
 });
@@ -36,7 +36,7 @@ beforeEach(async () => {
   assert.equal((await call(1, 'PUT', url + '/recipients', recipients)).code, 200);
 });
 
-test('гонорары по подтверждённым выходам, дивизиону и счёту; выплаты и права получателя', async () => {
+test('гонорары по записи, дивизиону и счёту; выплаты и права получателя', async () => {
   assert.equal((await call(2, 'PUT', url + '/recipients', recipients)).code, 403);
   const all = (await call(1, 'GET', url)).json;
   assert.deepEqual(
@@ -116,4 +116,23 @@ test('права на настройки и отчёт определяются 
   } finally {
     db.prepare("UPDATE users SET roles='coach' WHERE id=2").run();
   }
+});
+
+test('правки прошедшей тренировки пересчитывают выходы и остаток с учётом уже сделанных переводов', async () => {
+  const past = '/api/honoraria/2020-10';
+  const eventId = Number(db.prepare("INSERT INTO events(type,starts_at) VALUES('training','2020-10-03T12:00:00.000Z')").run().lastInsertRowid);
+  signup(eventId, 2);
+  signup(eventId, 30, 'out');
+  assert.equal((await call(1, 'PUT', past + '/recipients', recipients)).code, 200);
+  const totals = async () => (await call(1, 'GET', past)).json.rows.map((r: any) => [r.earned, r.paid, r.balance]);
+  assert.deepEqual(await totals(), [[100, 0, 100], [0, 0, 0]]);
+  assert.equal((await call(1, 'POST', past + '/payments', { userId: 2, amount: 50, key: crypto.randomUUID() })).code, 200);
+  const players = '/api/events/' + eventId + '/players';
+  assert.equal((await call(1, 'POST', players, { user_id: 30 })).code, 200);
+  assert.deepEqual(await totals(), [[100, 50, 50], [30, 0, 30]]);
+  assert.equal((await call(1, 'DELETE', players + '/2')).code, 200);
+  assert.equal((await call(1, 'PUT', '/api/console/attendance', { event_id: eventId, user_id: 30, present: false })).code, 200);
+  assert.deepEqual(await totals(), [[0, 50, -50], [0, 0, 0]]);
+  assert.equal((await call(1, 'PUT', '/api/console/attendance', { event_id: eventId, user_id: 2, present: true })).code, 200);
+  assert.deepEqual(await totals(), [[100, 50, 50], [0, 0, 0]]);
 });

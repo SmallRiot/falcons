@@ -1,4 +1,5 @@
 import { db } from './db.ts';
+import { PRESENT_SQL } from './signup.ts';
 import { EVENT_DIVISION_SQL } from './squads.ts';
 import { DEFAULT_COACH_RATE, GOALIE_RATE, WIN_BONUS } from '../../shared/budget.ts';
 import { rosterName } from '../../shared/roster.ts';
@@ -37,7 +38,7 @@ export function ledger(month: string, settings: Recipients, viewer?: number) {
       (e.score_us IS NOT NULL AND e.score_them IS NOT NULL AND e.score_us > e.score_them) won,
       s.user_id, g.user_id chosen FROM events e JOIN signups s ON e.id=s.event_id
       LEFT JOIN honoraria_game_goalies g ON g.event_id=e.id
-      WHERE e.cancelled=0 AND s.attended=1 AND e.starts_at<=? AND strftime('%Y-%m',e.starts_at,'+4 hours')=?
+      WHERE e.cancelled=0 AND ${PRESENT_SQL} AND e.starts_at<=? AND strftime('%Y-%m',e.starts_at,'+4 hours')=?
       ORDER BY e.starts_at,e.id,s.user_id`,
     )
     .all(new Date().toISOString(), month) as unknown as Visit[];

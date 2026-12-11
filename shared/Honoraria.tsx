@@ -174,7 +174,7 @@ function Recipients({
         </label>
         <b>{t('Оплачиваемые вратари')}</b>
         <div className="muted small">
-          {t('30 ₾ за подтверждённый выход и ещё 30 ₾ за победу в игре. Суммы вратарей видны администраторам.')}
+          {t('30 ₾ за выход и ещё 30 ₾ за победу в игре. Суммы вратарей видны администраторам.')}
         </div>
         {goalies.map((u) => (
           <label key={u.id} className="hstack">
@@ -224,7 +224,7 @@ function Person({ row, canRecordPayment, url, reload }: { row: Row; canRecordPay
         <summary>
           {t('Выходы')} · {row.entries.length}
         </summary>
-        {!row.entries.length && <p className="muted small">{t('Начисление появится после отметки «был» в посещаемости.')}</p>}
+        {!row.entries.length && <p className="muted small">{t('После начала события выход считается по записи «Иду». Посещаемость можно исправить задним числом.')}</p>}
         {row.entries.map((v) => (
           <div className="kv" key={v.eventId}>
             <span>

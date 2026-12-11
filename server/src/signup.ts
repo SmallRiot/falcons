@@ -1,6 +1,9 @@
 import { db, nowIso, type UserRow } from './db.ts';
 import { canSeeEvent } from './squads.ts';
 
+/** Факт выхода для строки signups с алиасом s. Ручная отметка имеет приоритет над записью. */
+export const PRESENT_SQL = `COALESCE(s.attended, s.status = 'in') = 1`;
+
 export interface EventRow {
   id: number;
   type: 'training' | 'game';

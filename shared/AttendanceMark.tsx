@@ -64,9 +64,9 @@ export function AttendanceMark({ eventId, onChange }: { eventId: number; onChang
             </div>
             <div className="hstack" style={{ gap: 4 }}>
               <button
-                className={`chip ${p.attended === 1 ? 'ok' : ''}`}
+                className={`chip ${p.present ? 'ok' : ''}`}
                 style={{ border: 0, height: 32, padding: '0 10px' }}
-                disabled={busyId === p.user.id || p.attended === 1}
+                disabled={busyId === p.user.id || p.present}
                 onClick={() => mark(p.user.id, true)}
               >
                 <Check size={14} /> был

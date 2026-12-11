@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Ban, BellRing, Calculator, ClipboardList, Eye, Lock, Play, Plus, Settings2, Unlock } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Ban, BellRing, Calculator, ClipboardList, Eye, Lock, Receipt, Play, Plus, Settings2, Unlock } from 'lucide-react';
 import { BudgetPlanner, FinalRates } from '@shared/BudgetPlanner';
 import Drawer from '../Drawer';
 import { api, type DueStatus, type Period, type Plan, type PublicUser, type Rates } from '@shared/api';
@@ -47,11 +48,18 @@ export default function ConsoleFinance() {
         </div>
       </div>
     );
+  const selectedMonth = periods.data?.find((p) => p.id === pid)?.month;
+  const honorariaLink = (
+    <Link className="btn ghost sm" to={selectedMonth ? `/honoraria?month=${selectedMonth}` : '/honoraria'}>
+      <Receipt size={16} /> Гонорары
+    </Link>
+  );
   if (!periods.data?.length)
     return (
       <div className="cpage">
         <div className="c-head">
           <h1>Финансы</h1>
+          {honorariaLink}
         </div>
         <div className="c-card pad">
           <p>Сборов ещё не было.</p>
@@ -110,6 +118,7 @@ export default function ConsoleFinance() {
           </div>
         </div>
         <div className="hstack wrap">
+          {honorariaLink}
           <button className="btn ghost sm" onClick={() => setCreateOpen(true)}>
             <Plus size={16} /> Новый месяц
           </button>

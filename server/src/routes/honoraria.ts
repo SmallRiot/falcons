@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { unlinkSync } from 'node:fs';
 import path from 'node:path';
-import { requireActive, requireOwner } from '../auth.ts';
-import { config, uploadsDir } from '../config.ts';
+import { canManageHonoraria, requireActive, requireHonorariaManager } from '../auth.ts';
+import { uploadsDir } from '../config.ts';
 import { db, nowIso } from '../db.ts';
 import { ledger, settingsFor, type Recipients } from '../honoraria.ts';
 import { readUpload } from '../uploads.ts';
@@ -15,11 +15,11 @@ type Params = { month: string };
 const base = '/api/honoraria/:month';
 
 export default async function honorariaRoutes(app: FastifyInstance) {
-  const owner = { preHandler: requireOwner, schema: validMonth };
+  const manage = { preHandler: requireHonorariaManager, schema: validMonth };
   app.get<{ Params: Params }>(base, { preHandler: requireActive, schema: validMonth }, (req, reply) => {
     const { month } = req.params;
     const settings = settingsFor(month);
-    if (req.user.id !== config.ownerId) {
+    if (!canManageHonoraria(req.user)) {
       if (!db.prepare('SELECT 1 FROM honoraria_months WHERE coach=? LIMIT 1').get(req.user.id))
         return reply.code(403).send({ error: 'Нет доступа' });
       return { rows: ledger(month, settings, req.user.id).rows };
@@ -34,7 +34,7 @@ export default async function honorariaRoutes(app: FastifyInstance) {
     return { ...ledger(month, settings), settings, candidates, previous: prev ? settingsFor(String(prev.month)) : null };
   });
 
-  app.put<{ Params: Params; Body: Recipients }>(base + '/recipients', owner, (req, reply) => {
+  app.put<{ Params: Params; Body: Recipients }>(base + '/recipients', manage, (req, reply) => {
     const { month } = req.params;
     const { coach, coachRate, goalies } = req.body ?? {};
     if (
@@ -81,7 +81,7 @@ export default async function honorariaRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.put<{ Params: Params; Body: { eventId: number; userId: number } }>(base + '/game-goalie', owner, (req, reply) => {
+  app.put<{ Params: Params; Body: { eventId: number; userId: number } }>(base + '/game-goalie', manage, (req, reply) => {
     const { eventId, userId } = req.body ?? {};
     const conflict = ledger(req.params.month, settingsFor(req.params.month)).conflicts.find((g) => g.eventId === eventId);
     if (!conflict?.choices.includes(userId)) return reply.code(400).send({ error: 'Выберите вратаря, который был на игре' });
@@ -92,7 +92,7 @@ export default async function honorariaRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post<{ Params: Params; Body: { userId: number; amount: number; key: string } }>(base + '/payments', owner, async (req, reply) => {
+  app.post<{ Params: Params; Body: { userId: number; amount: number; key: string } }>(base + '/payments', manage, async (req, reply) => {
     const { month } = req.params;
     const upload = req.isMultipart() ? await readUpload(req, 'honorarium-') : null;
     let proof = upload?.file ?? null;

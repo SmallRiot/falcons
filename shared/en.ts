@@ -8,7 +8,7 @@ export const en: Readonly<Record<string, string>> = {
   "Не выбран": "None selected",
   "За тренировку или игру Д2, ₾": "Per practice or Division 2 game, ₾",
   "Оплачиваемые вратари": "Paid goalies",
-  "30 ₾ за подтверждённый выход и ещё 30 ₾ за победу в игре. Суммы вратарей видны только владельцу.": "30 ₾ per confirmed appearance, plus 30 ₾ for a win. Only the owner can see goalie earnings.",
+  "30 ₾ за подтверждённый выход и ещё 30 ₾ за победу в игре. Суммы вратарей видны администраторам.": "30 ₾ per confirmed appearance, plus 30 ₾ for a win. Administrators can see goalie earnings.",
   "Выберите одного вратаря": "Choose one goalie",
   "кому начислить за ворота?": "which goalie should receive payment?",
   "Выберите получателей на этот месяц.": "Choose recipients for this month.",

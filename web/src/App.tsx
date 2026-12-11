@@ -186,7 +186,7 @@ export default function App() {
       <Route path="/people/:id" element={<Person />} />
       <Route path="/shop" element={<Shop />} />
       <Route path="/manage/squads" element={<SquadMembers />} />
-      {(me.user.owner || me.user.honorariaCoach) && <Route path="/manage/honoraria" element={<Honoraria />} />}
+      {(me.user.canManageHonoraria || me.user.honorariaCoach) && <Route path="/manage/honoraria" element={<Honoraria />} />}
       <Route path="/manage" element={isStaff ? <Manage /> : <Home />} />
       <Route path="*" element={staffMode ? <Manage /> : <Home />} />
     </Routes>

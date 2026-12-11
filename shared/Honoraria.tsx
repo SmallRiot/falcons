@@ -44,7 +44,7 @@ export function Honoraria({ desktop = false }: { desktop?: boolean }) {
   return (
     <div className={desktop ? 'cpage' : 'page'}>
       <div className={desktop ? 'c-head' : 'page-head'}>
-        <h1>{me.user.owner ? t('Гонорары') : t('Мои гонорары')}</h1>
+        <h1>{me.user.canManageHonoraria ? t('Гонорары') : t('Мои гонорары')}</h1>
       </div>
       <label className="field">
         <span>{t('Расчётный месяц')}</span>
@@ -115,7 +115,7 @@ function Month({ month }: { month: string }) {
         <div className="card muted">{settings ? t('Выберите получателей на этот месяц.') : t('За этот месяц начислений нет.')}</div>
       )}
       {data.rows.map((row) => (
-        <Person key={row.userId} row={row} owner={!!settings} url={url} reload={reload} />
+        <Person key={row.userId} row={row} canRecordPayment={!!settings} url={url} reload={reload} />
       ))}
     </div>
   );
@@ -174,7 +174,7 @@ function Recipients({
         </label>
         <b>{t('Оплачиваемые вратари')}</b>
         <div className="muted small">
-          {t('30 ₾ за подтверждённый выход и ещё 30 ₾ за победу в игре. Суммы вратарей видны только владельцу.')}
+          {t('30 ₾ за подтверждённый выход и ещё 30 ₾ за победу в игре. Суммы вратарей видны администраторам.')}
         </div>
         {goalies.map((u) => (
           <label key={u.id} className="hstack">
@@ -200,7 +200,7 @@ function Recipients({
   );
 }
 
-function Person({ row, owner, url, reload }: { row: Row; owner: boolean; url: string; reload: () => Promise<void> }) {
+function Person({ row, canRecordPayment, url, reload }: { row: Row; canRecordPayment: boolean; url: string; reload: () => Promise<void> }) {
   const [paying, setPaying] = useState(false);
   return (
     <section className="card vstack">
@@ -261,7 +261,7 @@ function Person({ row, owner, url, reload }: { row: Row; owner: boolean; url: st
           ))}
         </details>
       )}
-      {owner &&
+      {canRecordPayment &&
         row.balance > 0 &&
         (paying ? (
           <Pay row={row} url={url} close={() => setPaying(false)} reload={reload} />

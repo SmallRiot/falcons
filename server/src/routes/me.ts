@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.ts';
-import { requireActive } from '../auth.ts';
+import { canManageHonoraria, requireActive } from '../auth.ts';
 import { removeAvatar, saveAvatar, saveCover, updateProfile, type ProfileBody } from '../profile.ts';
 import { guestDebts } from '../signup.ts';
 import { db, hasRole, profileComplete, publicUser, rolesOf, styleOf, validBirthDate } from '../db.ts';
@@ -24,7 +24,7 @@ export default async function meRoutes(app: FastifyInstance) {
     const base = {
       user: {
         ...publicUser(u),
-        /** владелец: только ему доступно управление игрой и магазином */
+        canManageHonoraria: canManageHonoraria(u),
         honorariaCoach: !!db.prepare('SELECT 1 FROM honoraria_months WHERE coach=? LIMIT 1').get(u.id),
         owner: u.id === config.ownerId,
         roles: rolesOf(u),

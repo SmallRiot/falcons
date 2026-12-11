@@ -64,7 +64,7 @@ export default function Profile() {
         </button>
       </div>
 
-      {u.honorariaCoach && <button className="btn secondary block" onClick={() => nav('/manage/honoraria')}>{t('Мои гонорары')}</button>}
+      {u.honorariaCoach && <button className="btn secondary block" onClick={() => nav('/manage/honoraria')}>{u.canManageHonoraria ? t('Гонорары') : t('Мои гонорары')}</button>}
       <div className="section-title">{t('Статистика')}</div>
       <div className="card hstack" style={{ gap: 16 }}>
         <div className="ring" style={{ ['--p' as string]: s?.attendanceRate30 ?? 0 }}>

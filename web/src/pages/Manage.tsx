@@ -81,7 +81,7 @@ export default function Manage() {
         {coach && <Row icon={<Users size={20} />} title={t('Люди: посещаемость и бонусы')} onClick={() => nav('/people')} />}
         {coach && <Row icon={<Users size={20} />} title={t('Игроки по составам')} onClick={() => nav('/manage/squads')} />}
         {admin && <Row icon={<Users size={20} />} title={t('Люди и роли')} count={b.pendingUsers} onClick={() => nav('/admin/users')} />}
-        {(me.user.owner || me.user.honorariaCoach) && <Row icon={<Receipt size={20} />} title={me.user.owner ? t('Гонорары') : t('Мои гонорары')} onClick={() => nav('/manage/honoraria')} />}
+        {(me.user.canManageHonoraria || me.user.honorariaCoach) && <Row icon={<Receipt size={20} />} title={me.user.canManageHonoraria ? t('Гонорары') : t('Мои гонорары')} onClick={() => nav('/manage/honoraria')} />}
         {admin && <Row icon={<Receipt size={20} />} title={t('Взносы и проверка оплат')} count={b.proofs} onClick={() => nav('/admin/finance')} />}
         {admin && <Row icon={<Ticket size={20} />} title={t('Оплаты гостей')} count={b.fees} onClick={() => nav('/admin/fees')} />}
         {me.user.owner && <Row icon={<Gamepad2 size={20} />} title={t('Игра и магазин')} count={b.prizes} onClick={() => nav('/admin/arcade')} />}

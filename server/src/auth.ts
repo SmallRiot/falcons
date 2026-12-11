@@ -162,6 +162,14 @@ export const requireRole =
       return reply.code(403).send({ error: 'Недостаточно прав' });
   };
 
+export function canManageHonoraria(user: UserRow) {
+  return user.status === 'active' && (user.id === config.ownerId || hasRole(user, 'admin'));
+}
+
+export async function requireHonorariaManager(req: FastifyRequest, reply: FastifyReply) {
+  if (!canManageHonoraria(req.user)) return reply.code(403).send({ error: 'Недостаточно прав' });
+}
+
 /** Только владелец (первый админ): управление «Ледовым дропом» и магазином. */
 export const requireOwner = async (req: FastifyRequest, reply: FastifyReply) => {
   if (req.user.status !== 'active' || !config.ownerId || req.user.id !== config.ownerId)

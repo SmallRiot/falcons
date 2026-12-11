@@ -33,7 +33,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <Item to="/games" icon={<Trophy size={18} />} label="Посещаемость игр" />
         <Item to="/trainings" icon={<ClipboardCheck size={18} />} label="Стата тренировок" />
         <div className="desk-group">Деньги и сервис</div>
-        {(me.user.owner || me.user.honorariaCoach) && <Item to="/honoraria" icon={<Receipt size={18} />} label={me.user.owner ? 'Гонорары' : 'Мои гонорары'} />}
+        {(me.user.canManageHonoraria || me.user.honorariaCoach) && <Item to="/honoraria" icon={<Receipt size={18} />} label={me.user.canManageHonoraria ? 'Гонорары' : 'Мои гонорары'} />}
         {admin && <Item to="/finance" icon={<Receipt size={18} />} label="Финансы" cnt={b.proofs} />}
         {admin && <Item to="/guest-fees" icon={<Ticket size={18} />} label="Оплаты гостей" cnt={b.fees} />}
         {me.user.owner && <Item to="/arcade" icon={<Gamepad2 size={18} />} label="Игра и магазин" cnt={b.prizes} />}

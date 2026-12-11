@@ -9,7 +9,8 @@ before(() => {
   seedTeam();
   user({ id: 30, position: 'G' });
   user({ id: 31, position: 'G' });
-  db.prepare("UPDATE users SET roles='admin,coach' WHERE id=2").run();
+  user({ id: 40, roles: 'admin' });
+  user({ id: 41, roles: 'admin', status: 'pending' });
   const ins = db.prepare('INSERT INTO events(type,starts_at,score_us,score_them,cancelled) VALUES(?,?,?,?,?)');
   const cases = [
     ['training', null, null, 0],
@@ -65,8 +66,7 @@ test('гонорары по подтверждённым выходам, див�
   assert.equal((await call(2, 'GET', '/api/honoraria/2020-11')).json.rows.length, 0);
 });
 
-test('чек тренера доступен ему и владельцу, чек вратаря — только владельцу', async () => {
-  user({ id: 40, roles: 'admin' });
+test('администраторы видят оба чека, личный чек также доступен тренеру', async () => {
   for (const userId of [2, 30]) {
     const form = new FormData();
     form.set('key', crypto.randomUUID());
@@ -77,28 +77,43 @@ test('чек тренера доступен ему и владельцу, че�
     const result = await app.inject({
       method: 'POST',
       url: url + '/payments',
-      headers: { 'x-dev-user': '1', 'content-type': body.headers.get('content-type')! },
+      headers: { 'x-dev-user': '40', 'content-type': body.headers.get('content-type')! },
       payload: Buffer.from(await body.arrayBuffer()),
     });
     assert.equal(result.statusCode, 200);
     const receipt = (await call(1, 'GET', url)).json.rows.find((r: any) => r.userId === userId).payments[0].proof;
     assert.ok(receipt?.endsWith('.pdf'));
-    for (const viewer of [1, 2, 30, 40]) {
+    for (const viewer of [1, 2, 30, 40, 41]) {
       const file = await app.inject({ method: 'GET', url: '/api/files/' + receipt, headers: { 'x-dev-user': String(viewer) } });
-      assert.equal(file.statusCode, viewer === 1 || (viewer === 2 && userId === 2) ? 200 : 403);
+      assert.equal(file.statusCode, viewer === 1 || viewer === 40 || (viewer === 2 && userId === 2) ? 200 : 403);
     }
   }
   assert.equal(dms(30).length, 0);
 });
 
-test('если на игре были два оплачиваемых вратаря, владелец выбирает одного', async () => {
-  await call(1, 'PUT', url + '/recipients', { coach: 2, coachRate: 100, goalies: [30, 31] });
+test('если на игре были два оплачиваемых вратаря, администратор выбирает одного', async () => {
+  assert.equal((await call(40, 'PUT', url + '/recipients', { coach: 2, coachRate: 100, goalies: [30, 31] })).code, 200);
   const before = (await call(1, 'GET', url)).json;
   assert.equal(before.conflicts.length, 2);
   const game = before.conflicts[0].eventId;
-  assert.equal((await call(1, 'PUT', url + '/game-goalie', { eventId: game, userId: 31 })).code, 200);
+  assert.equal((await call(40, 'PUT', url + '/game-goalie', { eventId: game, userId: 31 })).code, 200);
   const after = (await call(1, 'GET', url)).json;
   assert.equal(after.rows[1].earned, 30);
   assert.equal(after.rows[2].earned, 90);
   assert.equal((await call(2, 'GET', url)).json.conflicts, undefined);
+});
+
+test('права на настройки и отчёт определяются действующей ролью администратора, в том числе у тренера', async () => {
+  for (const id of [1, 2, 30, 40, 41]) {
+    assert.equal((await call(id, 'GET', '/api/me')).json.user.canManageHonoraria, id === 1 || id === 40);
+  }
+  assert.deepEqual((await call(40, 'GET', url)).json, (await call(1, 'GET', url)).json);
+  assert.equal((await call(41, 'GET', url)).code, 403);
+  assert.equal((await call(41, 'PUT', url + '/recipients', recipients)).code, 403);
+  db.prepare("UPDATE users SET roles='coach,admin' WHERE id=2").run();
+  try {
+    assert.deepEqual((await call(2, 'GET', url)).json, (await call(1, 'GET', url)).json);
+  } finally {
+    db.prepare("UPDATE users SET roles='coach' WHERE id=2").run();
+  }
 });

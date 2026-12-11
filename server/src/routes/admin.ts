@@ -1,8 +1,8 @@
 import { createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { requireActive, requireRole } from '../auth.ts';
-import { config, uploadsDir } from '../config.ts';
+import { canManageHonoraria, requireActive, requireRole } from '../auth.ts';
+import { uploadsDir } from '../config.ts';
 import { db, hasRole, publicUser, rolesOf, type Role, type UserRow } from '../db.ts';
 import { debtsOf } from '../finance.ts';
 import { notifyAccessGranted, notifySignupBlocked } from '../telegram.ts';
@@ -104,7 +104,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     let allowed = hasRole(u, 'admin');
     if (name.startsWith('honorarium-')) {
       const payment = db.prepare(`SELECT p.user_id, m.coach FROM honoraria_payments p JOIN honoraria_months m ON m.month=p.month WHERE p.proof=?`).get(name);
-      allowed = !!payment && (u.id === config.ownerId || (u.id === payment.coach && u.id === payment.user_id));
+      allowed = !!payment && (canManageHonoraria(u) || (u.id === payment.coach && u.id === payment.user_id));
     } else if (!allowed) {
       const due = db.prepare('SELECT user_id FROM dues WHERE proof = ?').get(name) as { user_id: number } | undefined;
       const sh = db.prepare('SELECT user_id FROM sharpenings WHERE proof = ?').get(name) as { user_id: number } | undefined;
